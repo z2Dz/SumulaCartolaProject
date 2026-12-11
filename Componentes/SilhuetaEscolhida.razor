@@ -1,0 +1,31 @@
+@*
+    Desenha a silhueta escolhida para um atleta (Models/Silhuetas, vinda do Rivvals) no lugar da foto.
+    O arquivo é a forma (máscara) e a cor escolhida preenche, sobre um círculo (ou retângulo) na cor de fundo.
+    Normal: só a parte de cima da pose, que é o que se reconhece num círculo pequeno. Inteira: a pose toda.
+
+    Quem usa passa a mesma classe e o mesmo style que daria ao <img> da foto, para o tamanho e o formato
+    continuarem os de cada tela.
+*@
+
+@if (Silhuetas.Numero(Url) is { } numero)
+{
+    var cor = Silhuetas.CorDoEndereco(Url);
+    <span class="@Classe sil-esc @(Inteira ? "inteira" : "")" aria-hidden="true"
+          style="@Estilo; --sil-figura: @cor.Figura; --sil-fundo: @cor.Fundo">
+        <span class="sil-esc-desenho" style="--silhueta: url('@Silhuetas.Arquivo(numero)')"></span>
+    </span>
+}
+
+@code {
+    /// <summary>O foto_url do atleta ("img/silhuetas/07.webp?cor=azul").</summary>
+    [Parameter, EditorRequired] public string? Url { get; set; }
+
+    /// <summary>As classes do lugar onde a foto fica (foto-redonda, molde-foto...).</summary>
+    [Parameter] public string? Classe { get; set; }
+
+    /// <summary>O style do lugar (tamanho).</summary>
+    [Parameter] public string? Estilo { get; set; }
+
+    /// <summary>A pose inteira (no seletor e na carta grande).</summary>
+    [Parameter] public bool Inteira { get; set; }
+}

@@ -1,0 +1,283 @@
+/* Painel do admin (Pages/AdminInicio.razor) no jeito da aba Grupo do Rivvals: ladrilhos deitados
+   (ícone na cor da área, nome com a situação embaixo, seta), separados por áreas com título.
+   No celular, um por linha; no computador, 2 ou 3 por linha. */
+.gg {
+    --gg-superficie: var(--cartao);
+    --gg-borda: rgba(255, 255, 255, .09);
+    --gg-jogo: var(--acento);
+    --gg-jogo-fundo: rgba(25, 201, 138, .14);
+    --gg-pessoas: #4da3ff;
+    --gg-pessoas-fundo: rgba(77, 163, 255, .14);
+    --gg-historico: #ff9f43;
+    --gg-historico-fundo: #3d2611;
+    --gg-atencao: var(--amarelo, #f5c518);
+    display: grid;
+    gap: .75rem;
+    max-width: 64rem;
+}
+
+.gg-titulo {
+    margin: 0 0 .25rem;
+}
+
+/* ---------- áreas com título e a linha fina depois ---------- */
+.gg-secao {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: .75rem 0 0;
+    color: var(--suave);
+    font-size: .8rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+    .gg-secao::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--gg-borda);
+    }
+
+.gg-ladrilhos {
+    display: grid;
+    gap: .5rem;
+}
+
+/* ---------- o ladrilho ---------- */
+.gg-ladrilho {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    width: 100%;
+    padding: .8rem;
+    background: var(--gg-superficie);
+    border: 1px solid var(--gg-borda);
+    border-radius: var(--raio);
+    color: var(--texto);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color .15s ease;
+}
+
+    .gg-ladrilho:hover {
+        border-color: var(--suave);
+        color: var(--texto);
+    }
+
+    .gg-ladrilho:disabled {
+        cursor: default;
+    }
+
+    .gg-ladrilho.destaque {
+        border-color: var(--gg-jogo);
+    }
+
+.gg-textos {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+}
+
+.gg-nome {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    font-weight: 800;
+}
+
+.gg-detalhe {
+    color: var(--suave);
+    font-size: .82rem;
+}
+
+    .gg-detalhe.atencao {
+        color: var(--gg-atencao);
+    }
+
+    .gg-detalhe.positivo {
+        color: var(--gg-jogo);
+    }
+
+.gg-seta {
+    flex-shrink: 0;
+    color: var(--suave);
+    font-size: 1.6rem;
+    line-height: 1;
+}
+
+/* o ícone num quadradinho na cor da área */
+.gg-icone {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    flex-shrink: 0;
+    border-radius: 10px;
+}
+
+    .gg-icone.jogo {
+        background: var(--gg-jogo-fundo);
+        color: var(--gg-jogo);
+    }
+
+    .gg-icone.pessoas {
+        background: var(--gg-pessoas-fundo);
+        color: var(--gg-pessoas);
+    }
+
+    .gg-icone.historico {
+        background: var(--gg-historico-fundo);
+        color: var(--gg-historico);
+    }
+
+    /* o do jogo: redondo e cheio de verde */
+    .gg-icone.cheio {
+        width: 2.8rem;
+        height: 2.8rem;
+        border-radius: 50%;
+        background: var(--gg-jogo);
+        color: var(--fundo, #07110d);
+    }
+
+.gg-contador {
+    margin-left: .35rem;
+    padding: 0 .5rem;
+    border-radius: 999px;
+    background: rgba(245, 197, 24, .15);
+    color: var(--gg-atencao);
+    font-size: .72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* chavinha do mercado */
+.gg-chave {
+    position: relative;
+    flex-shrink: 0;
+    width: 2.6rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .18);
+    transition: background .15s;
+}
+
+    .gg-chave span {
+        position: absolute;
+        top: .2rem;
+        left: .2rem;
+        width: 1.1rem;
+        height: 1.1rem;
+        border-radius: 50%;
+        background: #fff;
+        transition: transform .15s;
+    }
+
+    .gg-chave.ligada {
+        background: var(--gg-jogo);
+    }
+
+        .gg-chave.ligada span {
+            transform: translateX(1.1rem);
+        }
+
+/* ---------- a partida em aberto: Presença e Súmula no próprio cartão ---------- */
+.gg-jogo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+    padding: 1rem;
+    background: var(--gg-superficie);
+    border: 1px solid var(--gg-jogo);
+    border-radius: var(--raio);
+}
+
+    .gg-jogo .gg-nome {
+        font-size: 1.1rem;
+    }
+
+.gg-carregando {
+    min-height: 5.5rem;
+    border-color: var(--gg-borda);
+    animation: gg-pulso 1.2s ease-in-out infinite;
+}
+
+@keyframes gg-pulso {
+    50% {
+        opacity: .5;
+    }
+}
+
+.gg-botoes-jogo {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .5rem;
+}
+
+.gg-botao-jogo {
+    display: grid;
+    place-items: center;
+    min-height: 2.9rem;
+    padding: 0 1rem;
+    border: 1px solid var(--gg-jogo);
+    border-radius: 999px;
+    color: var(--texto);
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-decoration: none;
+    text-transform: uppercase;
+}
+
+    .gg-botao-jogo:hover {
+        color: var(--texto);
+        background: var(--gg-jogo-fundo);
+    }
+
+    .gg-botao-jogo.principal {
+        background: var(--gg-jogo);
+        color: var(--fundo, #07110d);
+    }
+
+.gg-janela {
+    max-width: 30rem;
+}
+
+/* ---------- computador: 2 ou 3 por linha; o jogo numa linha só ---------- */
+@media (min-width: 64rem) {
+    .gg-ladrilhos {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .75rem;
+    }
+
+        .gg-ladrilhos.tres {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+    .gg-ladrilho {
+        padding: 1rem;
+    }
+
+    .gg-nome {
+        font-size: 1.05rem;
+    }
+
+    .gg-jogo {
+        flex-wrap: nowrap;
+        padding: 1.25rem;
+    }
+
+        .gg-jogo .gg-nome {
+            font-size: 1.35rem;
+        }
+
+    .gg-botoes-jogo {
+        flex-basis: auto;
+        flex-shrink: 0;
+        grid-template-columns: auto auto;
+    }
+}

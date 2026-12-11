@@ -6,27 +6,71 @@
 @inject ServicoTorcida Torcidas
 @inject ServicoPerfil Perfis
 @inject NavigationManager Nav
+@inject ServicoEstatisticas Estatisticas
+
+@*
+    O INÍCIO, mesclado com o do Rivvals:
+      - a FAIXA DA RODADA no topo diz o que fazer agora (mercado aberto = escalar; fechado = ver a parcial),
+        com a data da próxima partida;
+      - SEU TIME: escudo, nome, patrimônio, a última pontuação, a média e a melhor, e o craque do time
+        (o atleta da sua escalação que mais pontuou na última rodada, com o capitão valendo ×1,5);
+      - SUA POSIÇÃO no ranking geral, com o top 3 (e você, se estiver fora dele);
+      - ÚLTIMO JOGO da pelada: placar, quem venceu e o artilheiro;
+      - MEU JOGADOR (conta ligada a um atleta) com o que ele fez no último jogo, e a TORCIDA;
+      - MEU ELENCO no campo, como antes.
+    No celular é uma coluna só: faixa, Seu time, Meu elenco e os outros; no computador, o time e o campo à esquerda e os outros à direita.
+    Cada parte carrega sozinha: se uma falhar (ou faltar migração), as outras continuam.
+*@
 
 <PageTitle>Início · Cartola dos Amigos</PageTitle>
 
 <div class="pagina home home-fundo-@Clube.FundoHome">
-    <div class="dash">
+    @* ===== faixa da rodada (do Rivvals): o que fazer agora ===== *@
+    @if (!carregando)
+    {
+        <section class="ini-faixa @(mercadoAberto ? (montada is null ? "urgente" : "aberto") : "fechado")" aria-label="Rodada">
+            <span class="ini-faixa-ico"><IconeUi Nome="@(mercadoAberto ? "relogio" : "bola")" Tamanho="22" /></span>
+            <div class="ini-faixa-texto">
+                <strong>@TituloFaixa</strong>
+                @if (SubtituloFaixa is { } sub)
+                {
+                    <small>@sub</small>
+                }
+            </div>
+            @if (mercadoAberto)
+            {
+                <a href="escalar" class="botao ini-faixa-botao">@(montada is null ? "Escalar agora" : "Escalar time")</a>
+            }
+            else
+            {
+                <a href="ranking" class="botao-sec ini-faixa-botao">Ver parcial</a>
+            }
+        </section>
+    }
 
-        @* ===== resumo no alto (celular): patrimônio, pontuação e torcida ===== *@
-        <div class="esc-stats dash-resumo" aria-label="Resumo do clube">
-            <div class="esc-stat">
-                <small>Patrimônio</small>
-                <strong>@Formato.Moeda(patrimonio)</strong>
-            </div>
-            <div class="esc-stat">
-                <small>Pontuação</small>
-                <strong>@Formato.Pontos(pontos)</strong>
-            </div>
-            <div class="esc-stat">
-                <small>Torcida</small>
-                <strong>@Torcida.Fmt(Torc)</strong>
-            </div>
-        </div>
+    <div class="dash ini">
+        <div class="ini-col">
+            @* ===== Seu time ===== *@
+            <article class="cartao ini-tile ini-time" aria-label="Seu time">
+                <h3 class="ini-rotulo"><IconeUi Nome="escudo" Tamanho="16" /> Seu time</h3>
+                <div class="ini-time-linha">
+                    <Escudo Config="Provedor.Perfil?.Escudo" Tamanho="52" Coroa="@(Clube.Coroa && Torc >= Torcida.MinCoroa)"
+                            Estrelas="@(Torc >= Torcida.MinCoroa ? Clube.Estrelas : 0)" Dourado="@(Torc >= Torcida.MinDourado)" />
+                    <div class="ini-time-quem">
+                        <strong>@(Provedor.Perfil?.NomeTime ?? "Meu time")</strong>
+                        <span class="suave">Patrimônio @Formato.Moeda(patrimonio) <span class="home-var @ClasseVariacao">@TextoVariacaoCurto</span></span>
+                    </div>
+                </div>
+                <dl class="ini-numeros">
+                    <div><dt>Última</dt><dd>@Formato.Pontos(pontos)</dd></div>
+                    <div><dt>Média</dt><dd>@(resumo.Rodadas.Count > 0 ? Formato.Pontos(resumo.Rodadas.Average(r => r.Pontos)) : "—")</dd></div>
+                    <div><dt>Melhor</dt><dd>@(resumo.Rodadas.Count > 0 ? Formato.Pontos(resumo.Rodadas.Max(r => r.Pontos)) : "—")</dd></div>
+                </dl>
+                @if (craque is { } cq)
+                {
+                    <p class="ini-craque"><span class="suave">Craque do seu time</span> <strong>@cq.Nome · @Formato.Pontos(cq.Pontos)</strong></p>
+                }
+            </article>
 
         @* ===== Meu elenco ===== *@
         <section class="cartao dash-elenco" aria-label="Meu elenco">
@@ -84,18 +128,77 @@
                 </div>
             }
         </section>
+        </div>
 
-        @* ===== cartões da direita (embaixo no celular) ===== *@
-        <aside class="dash-lado">
+        <aside class="ini-col ini-lado">
+            <div class="ini-par">
+                @* ===== Sua posição ===== *@
+                <article class="cartao ini-tile ini-posicao" aria-label="Sua posição no ranking">
+                    <h3 class="ini-rotulo"><IconeUi Nome="trofeu" Tamanho="16" /> Sua posição</h3>
+                    @if (minhaPosicao is { } pos)
+                    {
+                        <div class="ini-posicao-topo"><strong class="ini-grande">@(pos)º</strong><span class="suave">de @ranking.Count</span></div>
+                    }
+                    else
+                    {
+                        <p class="suave">Ainda fora do ranking: salve uma escalação antes da rodada.</p>
+                    }
+                    <ol class="ini-top">
+                        @foreach (var (linha, i) in TopDoRanking)
+                        {
+                            <li class="@(linha.EhVoce ? "eu" : "")">
+                                <span class="ini-top-pos">@(i)</span>
+                                <Escudo Config="linha.Escudo" Tamanho="20" />
+                                <span class="ini-top-nome">@linha.NomeTime</span>
+                                <span class="ini-top-pts">@Formato.Pontos(linha.Pontos)</span>
+                            </li>
+                        }
+                    </ol>
+                    <a href="ranking" class="dash-link">Ranking <IconeUi Nome="seta" Tamanho="14" /></a>
+                </article>
+
+                @* ===== Último jogo ===== *@
+                @if (ultimoJogo is { } uj)
+                {
+                    <article class="cartao ini-tile ini-jogo" aria-label="Último jogo">
+                        <h3 class="ini-rotulo"><IconeUi Nome="bola" Tamanho="16" /> Último jogo</h3>
+                        <div class="ini-placar">
+                            <span class="t-v">@uj.PlacarVermelho</span><span class="suave">×</span><span class="t-a">@uj.PlacarAmarelo</span>
+                        </div>
+                        <span class="suave ini-jogo-quando">@ResultadoDo(uj)@(uj.DataHora is { } dh ? " · " + dh.ToLocalTime().ToString("dd/MM") : "")</span>
+                        @if (uj.Artilheiros.Count > 0)
+                        {
+                            <p class="ini-artilheiro"><span class="suave">Artilheiro</span> <strong>@ArtilheiroDo(uj)</strong></p>
+                        }
+                        <a href="estatisticas" class="dash-link">Jogos <IconeUi Nome="seta" Tamanho="14" /></a>
+                    </article>
+                }
+            </div>
+
             @if (meuAtleta is { } eu)
             {
                 <article class="cartao dash-card meu-atleta" aria-label="Meu jogador">
-                    <FotoJogador Nome="@eu.Nome" FotoUrl="@eu.FotoUrl" Posicoes="@eu.Posicoes" Tamanho="64" />
+                    <span class="meu-atleta-foto">
+                        <FotoJogador Nome="@eu.Nome" FotoUrl="@eu.FotoUrl" Posicoes="@eu.Posicoes" Tamanho="64" />
+                        @* Sem foto de verdade, o usuário escolhe a silhueta do próprio jogador (migração 0006) *@
+                        @if (string.IsNullOrWhiteSpace(eu.FotoUrl) || Silhuetas.EhSilhueta(eu.FotoUrl))
+                        {
+                            <button type="button" class="meu-atleta-sil" title="Escolher silhueta" aria-label="Escolher silhueta"
+                                    @onclick="() => { erroSilhueta = null; escolhendoSilhueta = true; }">
+                                <IconeUi Nome="lapis" Tamanho="14" />
+                            </button>
+                        }
+                    </span>
                     <div class="dash-corpo">
                         <h3>Meu jogador</h3>
                         <strong class="meu-atleta-nome">@eu.Nome</strong>
                         <span class="suave">@string.Join(" · ", eu.Posicoes)</span>
+                        <a href="perfil" class="dash-link meu-atleta-perfil">Ver meu perfil <IconeUi Nome="seta" Tamanho="14" /></a>
                     </div>
+                    @if (MeuNoUltimoJogo is { } nu)
+                    {
+                        <p class="meu-atleta-ultimo"><span>No último jogo:</span> @nu</p>
+                    }
                     @if (eu.Totais.Jogos == 0)
                     {
                         <p class="suave meu-atleta-vazio">Ainda sem partidas finalizadas.</p>
@@ -118,26 +221,6 @@
                     }
                 </article>
             }
-
-            <article class="cartao dash-card">
-                <span class="dash-ico moeda"><IconeUi Nome="moedas" Tamanho="26" /></span>
-                <div class="dash-corpo">
-                    <h3>Patrimônio</h3>
-                    <strong class="dash-valor">@Formato.Moeda(patrimonio)</strong>
-                    <span class="home-var @ClasseVariacao">@TextoVariacao</span>
-                </div>
-                <span class="dash-deco @ClasseVariacao"><IconeUi Nome="tendencia" Tamanho="42" /></span>
-            </article>
-
-            <article class="cartao dash-card">
-                <span class="dash-ico estrela"><IconeUi Nome="estrela" Tamanho="26" /></span>
-                <div class="dash-corpo">
-                    <h3>Última pontuação</h3>
-                    <strong class="dash-valor">@Formato.Pontos(pontos)</strong>
-                    <span class="suave">pts do time</span>
-                </div>
-                <span class="dash-deco igual"><IconeUi Nome="barras" Tamanho="42" /></span>
-            </article>
 
             <article class="cartao dash-card dash-torcida">
                 <span class="dash-ico torcida"><IconeUi Nome="pessoas" Tamanho="26" /></span>
@@ -185,6 +268,12 @@
     </div>
 </div>
 
+@if (escolhendoSilhueta && meuAtleta is { } euSil)
+{
+    <EscolherSilhueta Nome="@euSil.Nome" UrlAtual="@euSil.FotoUrl" Salvando="salvandoSilhueta" Erro="@erroSilhueta"
+                      OnSalvar="SalvarSilhueta" OnFechar="() => escolhendoSilhueta = false" />
+}
+
 @code {
     private EscalacaoMontada? montada;
     private CardsConfig cards = new();
@@ -200,6 +289,111 @@
     private bool carregando = true;
     private string? erro;
     private MeuAtleta? meuAtleta;
+
+    // ----- mesclado com o Rivvals -----
+    private bool mercadoAberto = true;
+    private PartidaProxima? proxima;
+    private List<LinhaRankingClube> ranking = new();
+    private int? minhaPosicao;
+    private JogoEstatistica? ultimoJogo;
+    private PontuacaoDaRodada? rodada;
+    private (string Nome, decimal Pontos)? craque;
+
+    private static readonly System.Globalization.CultureInfo PtBr = new("pt-BR");
+
+    private string TituloFaixa => mercadoAberto
+        ? (montada is null ? "Mercado aberto · você ainda não escalou" : "Mercado aberto")
+        : proxima?.Status == "em_andamento" ? "Bola rolando" : "Mercado fechado";
+
+    private string? SubtituloFaixa => proxima is { } p
+        ? $"Rodada {p.NumeroRodada} · {p.DataHora.ToLocalTime().ToString("ddd, dd/MM 'às' HH:mm", PtBr)}{(mercadoAberto ? " · escale antes da bola rolar" : "")}"
+        : mercadoAberto ? "Escale antes da bola rolar" : null;
+
+    // O top 3 e, se você estiver fora dele, a sua linha no fim
+    private IEnumerable<(LinhaRankingClube Linha, int Posicao)> TopDoRanking
+    {
+        get
+        {
+            var lista = ranking.Select((l, i) => (l, i + 1)).ToList();
+            var top = lista.Take(3).ToList();
+            if (minhaPosicao is > 3) top.Add(lista[minhaPosicao.Value - 1]);
+            return top;
+        }
+    }
+
+    private static string ResultadoDo(JogoEstatistica j) =>
+        j.PlacarVermelho > j.PlacarAmarelo ? "Vermelho venceu" : j.PlacarAmarelo > j.PlacarVermelho ? "Amarelo venceu" : "Empate";
+
+    private static string ArtilheiroDo(JogoEstatistica j)
+    {
+        var maior = j.QuemJogou.Count == 0 ? 0 : j.QuemJogou.Max(q => q.Gols);
+        var nomes = string.Join(", ", j.Artilheiros);
+        return maior > 0 ? $"{nomes} · {maior} gol{(maior == 1 ? "" : "s")}" : nomes;
+    }
+
+    // O que o meu jogador fez no último jogo (pontos e os feitos), ou null se ele não jogou
+    private string? MeuNoUltimoJogo => meuAtleta is { } eu && rodada?.Atletas.FirstOrDefault(a => a.Id == eu.Id.ToString()) is { } r
+        ? string.Join(" · ", (r.Feitos ?? new()).Take(3).Select(f => $"{f.Qtd} {f.Rotulo.ToLowerInvariant()}").Append($"{Formato.Pontos(r.Pontos)} pts"))
+        : null;
+
+    private string TextoVariacaoCurto => variacao > 0 ? "▲ " + Formato.Moeda(variacao) : variacao < 0 ? "▼ " + Formato.Moeda(-variacao) : "";
+
+    private async Task CarregarRivvals()
+    {
+        var tMercado = Mercado.EstaAbertoAsync();
+        var tProxima = Mercado.ProximaPartidaAsync();
+        var tRanking = CarregarRanking();
+        var tJogo = CarregarUltimoJogo();
+        var tRodada = CarregarRodada();
+        mercadoAberto = await tMercado;
+        proxima = await tProxima;
+        await Task.WhenAll(tRanking, tJogo, tRodada);
+    }
+
+    private async Task CarregarRanking()
+    {
+        try
+        {
+            ranking = (await Torcidas.RankingAsync()).OrderByDescending(l => l.Pontos).ToList();
+            var i = ranking.FindIndex(l => l.EhVoce);
+            minhaPosicao = i < 0 ? null : 1 + ranking.Count(l => l.Pontos > ranking[i].Pontos);
+        }
+        catch (ErroTorcidaException) { ranking = new(); }
+    }
+
+    private async Task CarregarUltimoJogo()
+    {
+        try
+        {
+            var tela = await Estatisticas.CarregarAsync(DateTime.Now.Year);
+            if (tela.Jogos.Count == 0) tela = await Estatisticas.CarregarAsync(null);
+            ultimoJogo = tela.Jogos.OrderByDescending(j => j.DataHora).FirstOrDefault();
+        }
+        catch (Exception) { ultimoJogo = null; }
+    }
+
+    private async Task CarregarRodada()
+    {
+        try { rodada = await Mercado.ObterRodadaAsync(); }
+        catch (ErroMercadoException) { rodada = null; }
+    }
+
+    // Escolher a silhueta do próprio jogador (migração 0006)
+    private bool escolhendoSilhueta, salvandoSilhueta;
+    private string? erroSilhueta;
+
+    private async Task SalvarSilhueta(string? url)
+    {
+        if (meuAtleta is null) return;
+        salvandoSilhueta = true;
+        erroSilhueta = await Perfis.DefinirMinhaSilhuetaAsync(url);
+        salvandoSilhueta = false;
+        if (erroSilhueta is null)
+        {
+            meuAtleta.FotoUrl = url;
+            escolhendoSilhueta = false;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -223,10 +417,12 @@
             var tarefaSalva = Escalacoes.UltimaAsync();
             var tarefaTorcida = CarregarTorcida();
             var tarefaMeuAtleta = Perfis.MeuAtletaAsync();   // null se a conta não tem jogador (ou sem a migração 0002)
+            var tarefaRivvals = CarregarRivvals();
             var elenco = await tarefaElenco;
             var salva = await tarefaSalva;
             await tarefaTorcida;
             meuAtleta = await tarefaMeuAtleta;
+            await tarefaRivvals;
             try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }   // sem a migração 32 a Home continua funcionando
             Montar(salva, elenco);
         }
@@ -256,6 +452,7 @@
         montada = null;
         pontos = null;
         variacao = 0;
+        craque = null;
         patrimonio = Valorizacao.Orcamento;
         if (salva is null || salva.Slots.Count == 0) return;
 
@@ -271,7 +468,12 @@
             m.Definir(s.Pos, s.Indice, a);
 
             // o técnico entra no fim pela regra dele (PontosDoTecnico), não aqui
-            if (s.Pos != PosicaoCampo.Tecnico && a.UltimaPontuacao is { } p) somaPontos = (somaPontos ?? 0) + p * (a.Id == salva.CapitaoId ? MultCapitao : 1m);
+            if (s.Pos != PosicaoCampo.Tecnico && a.UltimaPontuacao is { } p)
+            {
+                var valeu = p * (a.Id == salva.CapitaoId ? MultCapitao : 1m);
+                somaPontos = (somaPontos ?? 0) + valeu;
+                if (craque is null || valeu > craque.Value.Pontos) craque = (a.Nome, valeu);
+            }
             variacao += a.Valor - (a.ValorAntesUltimo ?? a.Valor);
             patrimonio += a.Valor - s.Valor;     // quanto o time valorizou desde que foi salvo
         }

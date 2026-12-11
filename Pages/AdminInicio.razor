@@ -1,85 +1,295 @@
 @page "/admin"
 @attribute [Authorize(Roles = "admin")]
 @inject ServicoMercado Mercado
+@inject ServicoSumula Sumula
 @inject IJSRuntime Js
+
+@*
+    O painel do admin, no jeito da aba GRUPO do Rivvals (Pages/Grupos/GrupoGestao.razor de lá):
+    LADRILHOS grandes, fáceis de acertar com o dedo na beira do campo.
+      - em cima, a linha toda: a PARTIDA EM ABERTO, com PRESENÇA (ordem de chegada) e SÚMULA no próprio cartão
+        (o do momento fica verde cheio: antes do horário, a Presença; depois, a Súmula). Sem partida marcada,
+        o ladrilho leva para criar uma;
+      - JOGOS: partidas e súmulas, o mercado de escalação (abre e fecha aqui mesmo) e a temporada;
+      - MEMBROS: os atletas (cadastro, foto, vínculo com a conta) e recuperar senha (o código, migração 0007);
+      - HISTÓRICO: gols e cartões, editar artilheiros;
+      - REGRAS: a tela de regras do Cartola.
+    Cada área tem a cor do seu ícone (verde o jogo, azul as pessoas, laranja o histórico) e cada ladrilho mostra
+    a situação embaixo do nome ("3 chegaram", "18 ativos", "Aberto"...).
+*@
 
 <PageTitle>Admin · Cartola dos Amigos</PageTitle>
 
-<div class="pagina adm adm2">
-    <header class="adm2-topo">
-        <span class="adm2-hex"><IconeUi Nome="engrenagem" Tamanho="30" /></span>
-        <div>
-            <h1>Administração</h1>
-            <span class="adm2-traco"></span>
-        </div>
-    </header>
+<div class="pagina gg">
+    <h1 class="gg-titulo">Administração</h1>
 
-    <section class="adm2-vidro">
-        <h3>Mercado de escalação</h3>
-        @if (!string.IsNullOrEmpty(erroMercado)) { <p class="erro">@erroMercado</p> }
-        @if (mercadoAberto is not null)
-        {
-            <p class="adm-dica">
-                O mercado está <strong>@(mercadoAberto == true ? "aberto" : "fechado")</strong>.
-                @(mercadoAberto == true
-                    ? "Os usuários podem montar e alterar a escalação."
-                    : "Os usuários veem a escalação salva, mas não conseguem alterar.")
-            </p>
-            <div class="adm-linha-form adm-topo-gap">
-                <button type="button" class="adm2-btn @(mercadoAberto == true ? "" : "destaque")" disabled="@mercadoOcupado" @onclick="AlternarMercado">
-                    @if (mercadoAberto == true)
+    @* ---------- 1. A PARTIDA EM ABERTO ---------- *@
+    @if (partidas is null && erroPartidas is null)
+    {
+        <div class="gg-jogo gg-carregando" aria-hidden="true"></div>
+    }
+    else if (emAberto is { } aberta)
+    {
+        var rolando = JaComecou(aberta);
+        <section class="gg-jogo" aria-label="Partida em aberto">
+            <span class="gg-icone jogo cheio">@Icone("bola", 22)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">@NomeDaPartida(aberta)</span>
+                <span class="gg-detalhe">
+                    @aberta.NaChegada @(aberta.NaChegada == 1 ? "chegou" : "chegaram")
+                    @if (aberta.Status == "em_andamento") { <text> · rolando</text> }
+                </span>
+            </span>
+            <span class="gg-botoes-jogo">
+                <a class="gg-botao-jogo @(rolando ? "" : "principal")" href="admin/chegada?partida=@aberta.Id">Presença</a>
+                <a class="gg-botao-jogo @(rolando ? "principal" : "")" href="admin/sumula?partida=@aberta.Id">Súmula</a>
+            </span>
+        </section>
+    }
+    else
+    {
+        <a class="gg-ladrilho destaque" href="admin/cartola">
+            <span class="gg-icone jogo cheio">@Icone("calendario", 22)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Nenhuma partida marcada</span>
+                <span class="gg-detalhe">@(erroPartidas ?? "Toque para criar a próxima")</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+    }
+
+    @* ---------- 2. JOGOS ---------- *@
+    <h2 class="gg-secao">Jogos</h2>
+    <div class="gg-ladrilhos tres">
+        <a class="gg-ladrilho" href="admin/cartola">
+            <span class="gg-icone historico">@Icone("documento", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Partidas e súmulas</span>
+                <span class="gg-detalhe">@TextoDaUltima()</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+
+        @* O mercado abre e fecha aqui mesmo (pergunta antes). *@
+        <button type="button" class="gg-ladrilho" disabled="@(mercadoAberto is null || mercadoOcupado)" @onclick="AlternarMercado">
+            <span class="gg-icone jogo">@Icone("moedas", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Mercado de escalação</span>
+                @if (erroMercado is not null)
+                {
+                    <span class="gg-detalhe atencao">@erroMercado</span>
+                }
+                else if (mercadoAberto is null)
+                {
+                    <span class="gg-detalhe">Carregando…</span>
+                }
+                else
+                {
+                    <span class="gg-detalhe @(mercadoAberto == true ? "positivo" : "atencao")">
+                        @(mercadoOcupado ? "Salvando…" : mercadoAberto == true ? "Aberto · toque para fechar" : "Fechado · toque para abrir")
+                    </span>
+                }
+            </span>
+            <span class="gg-chave @(mercadoAberto == true ? "ligada" : "")" aria-hidden="true"><span></span></span>
+        </button>
+
+        <a class="gg-ladrilho" href="admin/temporada">
+            <span class="gg-icone jogo">@Icone("estadio", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Temporada atual</span>
+                <span class="gg-detalhe">@(partidas is null ? "Jogos do ano" : $"{JogosDoAno} {(JogosDoAno == 1 ? "jogo" : "jogos")} em {DateTime.Now.Year}")</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+    </div>
+
+    @* ---------- 3. MEMBROS ---------- *@
+    <h2 class="gg-secao">Membros</h2>
+    <div class="gg-ladrilhos">
+        <a class="gg-ladrilho" href="admin/atletas">
+            <span class="gg-icone pessoas">@Icone("pessoas", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Atletas</span>
+                <span class="gg-detalhe">
+                    Cadastro, fotos e contas@(atletasAtivos is { } n ? $" · {n} {(n == 1 ? "ativo" : "ativos")}" : "")
+                    @if (contasSemAtleta > 0)
                     {
-                        <IconeUi Nome="desfazer" Tamanho="18" /> @(mercadoOcupado ? "Fechando…" : "Fechar mercado")
+                        <span class="gg-contador" title="Contas sem jogador vinculado">@contasSemAtleta sem vínculo</span>
                     }
-                    else
-                    {
-                        <IconeUi Nome="check" Tamanho="18" /> @(mercadoOcupado ? "Abrindo…" : "Abrir mercado")
-                    }
-                </button>
-            </div>
-        }
-        else if (string.IsNullOrEmpty(erroMercado))
-        {
-            <p class="adm-dica">Carregando…</p>
-        }
-    </section>
+                </span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
 
-    <section class="adm2-vidro">
-        <h3>Cartola</h3>
-        <p class="adm-dica">Partidas, ordem de chegada e súmula. Ao finalizar a partida, ela vale pontos e torcida para os times.</p>
-        <div class="adm-linha-form adm-topo-gap">
-            <a class="adm2-btn destaque" href="admin/cartola"><IconeUi Nome="campo" Tamanho="18" /> Partidas e súmulas</a>
-        </div>
-    </section>
+        <button type="button" class="gg-ladrilho" @onclick="AbrirSenha">
+            <span class="gg-icone pessoas">@Icone("usuario", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Recuperar senha</span>
+                <span class="gg-detalhe">Gerar o código para quem esqueceu</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </button>
+    </div>
 
-    <section class="adm2-vidro">
-        <h3>Atletas</h3>
-        <p class="adm-dica">Lista de todos os atletas: cadastrar, editar nome, posições e foto, e ativar ou desativar no Cartola. Não mexe na ordem de chegada.</p>
-        <div class="adm-linha-form adm-topo-gap">
-            <a class="adm2-btn destaque" href="admin/atletas"><IconeUi Nome="pessoas" Tamanho="18" /> Lista de atletas</a>
-        </div>
-    </section>
+    @* ---------- 4. HISTÓRICO ---------- *@
+    <h2 class="gg-secao">Histórico</h2>
+    <div class="gg-ladrilhos">
+        <a class="gg-ladrilho" href="admin/historico">
+            <span class="gg-icone historico">@Icone("tendencia", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Gols e cartões</span>
+                <span class="gg-detalhe">Total de todos os anos</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+        <a class="gg-ladrilho" href="admin/artilheiros">
+            <span class="gg-icone historico">@Icone("lapis", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Editar artilheiros</span>
+                <span class="gg-detalhe">Corrigir os números antigos</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+    </div>
 
-    <section class="adm2-vidro">
-        <h3>Histórico e estatísticas</h3>
-        <p class="adm-dica">Gols, cartões e jogos da pelada: temporada atual e total de todos os anos.</p>
-        <div class="adm-linha-form adm-topo-gap">
-            <a class="adm2-btn" href="admin/temporada"><IconeUi Nome="calendario" Tamanho="18" /> Temporada atual</a>
-            <a class="adm2-btn" href="admin/historico"><IconeUi Nome="documento" Tamanho="18" /> Gols e cartões</a>
-            <a class="adm2-btn" href="admin/artilheiros"><IconeUi Nome="bola" Tamanho="18" /> Editar artilheiros</a>
-        </div>
-    </section>
+    @* ---------- 5. REGRAS ---------- *@
+    <h2 class="gg-secao">Regras</h2>
+    <div class="gg-ladrilhos">
+        <a class="gg-ladrilho" href="regras">
+            <span class="gg-icone jogo">@Icone("ajustes", 18)</span>
+            <span class="gg-textos">
+                <span class="gg-nome">Lances e pontos</span>
+                <span class="gg-detalhe">Quanto vale cada lance, mercado e torcida</span>
+            </span>
+            <span class="gg-seta" aria-hidden="true">›</span>
+        </a>
+    </div>
 </div>
 
+@* ---------- Recuperar senha (migração 0007), numa janela ---------- *@
+@if (janelaSenha)
+{
+    <div class="previa-fundo" @onclick="FecharSenha">
+        <div class="previa gg-janela" role="dialog" aria-modal="true" aria-label="Recuperar senha" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Recuperar senha</h3>
+                <button type="button" class="adm-icone" @onclick="FecharSenha" aria-label="Fechar">✕</button>
+            </div>
+            <p class="adm-dica">
+                Gere um código para a conta e mande para a pessoa. No login, ela toca em <strong>Esqueci minha senha</strong>
+                e usa o código para criar uma senha nova. Vale 24 horas e uma vez só.
+            </p>
+            @if (contas is null)
+            {
+                <p class="adm-dica">@(erroSenha is null ? "Carregando as contas…" : "")</p>
+            }
+            else
+            {
+                <label class="adm-rotulo" for="conta-senha">Conta</label>
+                <select id="conta-senha" class="adm-campo" @bind="contaSenha" @bind:after="() => codigoGerado = null">
+                    <option value="">Escolha…</option>
+                    @foreach (var c in contas)
+                    {
+                        <option value="@c.Id">@c.NomeUsuario · @c.NomeTime@(c.AtletaNome is null ? "" : $" ({c.AtletaNome})")</option>
+                    }
+                </select>
+                <div class="adm-linha-form adm-topo-gap">
+                    <button type="button" class="adm2-btn destaque" disabled="@(senhaOcupado || string.IsNullOrEmpty(contaSenha))" @onclick="GerarCodigo">
+                        <IconeUi Nome="check" Tamanho="18" /> @(senhaOcupado ? "Gerando…" : "Gerar código")
+                    </button>
+                </div>
+            }
+            @if (codigoGerado is not null)
+            {
+                <div class="adm-codigo-senha" role="status">
+                    <span>Código para <strong>@contaDoCodigo</strong>:</span>
+                    <strong class="adm-codigo">@codigoGerado</strong>
+                    <button type="button" class="adm2-btn" @onclick="CopiarCodigo">@(copiado ? "Copiado ✓" : "Copiar mensagem")</button>
+                    <small class="adm-dica">Gerar outro código cancela este.</small>
+                </div>
+            }
+            @if (erroSenha is not null) { <p class="erro">@erroSenha</p> }
+        </div>
+    </div>
+}
+
 @code {
+    private List<PartidaResumo>? partidas;
+    private PartidaResumo? emAberto;
+    private PartidaResumo? ultima;
+    private string? erroPartidas;
+    private int? atletasAtivos;
+    private int contasSemAtleta;
+
     private bool? mercadoAberto;
     private bool mercadoOcupado;
     private string? erroMercado;
 
+    private int JogosDoAno => partidas?.Count(p => p.Status == "finalizada" && p.DataHora?.Year == DateTime.Now.Year) ?? 0;
+
+    // O ícone (os mesmos do menu do app) no quadradinho do ladrilho
+    private static RenderFragment Icone(string nome, int tamanho) => @<IconeUi Nome="@nome" Tamanho="tamanho" />;
+
     protected override async Task OnInitializedAsync()
+    {
+        // Tudo ao mesmo tempo: o que cada ladrilho mostra embaixo do nome. Cada busca que falhar só deixa a linha vazia.
+        var tarefaMercado = LerMercado();
+        var tarefaPartidas = LerPartidas();
+        var tarefaAtletas = LerAtletas();
+        await Task.WhenAll(tarefaMercado, tarefaPartidas, tarefaAtletas);
+    }
+
+    private async Task LerMercado()
     {
         try { mercadoAberto = await Mercado.LerMercadoAsync(); }
         catch (ErroMercadoException ex) { erroMercado = ex.Message; }
+    }
+
+    private async Task LerPartidas()
+    {
+        try
+        {
+            partidas = await Sumula.ListarPartidasAsync();
+            // A partida em aberto: rolando primeiro; senão a agendada mais próxima.
+            emAberto = partidas.Where(p => p.Status == "em_andamento").OrderBy(p => p.DataHora).FirstOrDefault()
+                    ?? partidas.Where(p => p.Status == "agendada").OrderBy(p => p.DataHora ?? DateTimeOffset.MaxValue).FirstOrDefault();
+            ultima = partidas.Where(p => p.Status == "finalizada").OrderByDescending(p => p.DataHora).FirstOrDefault();
+        }
+        catch (ErroAdminException ex)
+        {
+            partidas = new();
+            erroPartidas = ex.Message;
+        }
+    }
+
+    private async Task LerAtletas()
+    {
+        try { atletasAtivos = (await Sumula.ListarAtletasAsync()).Count(a => a.Ativo); } catch { }
+        try { contasSemAtleta = (await Sumula.ListarContasAsync()).Count(c => c.AtletaId is null); } catch { }
+    }
+
+    // A partida já começou? (passou do horário no relógio do aparelho, ou já está rolando)
+    private static bool JaComecou(PartidaResumo p) =>
+        p.Status == "em_andamento" || (p.DataHora is { } d && DateTimeOffset.Now >= d);
+
+    private static string NomeDaPartida(PartidaResumo p)
+    {
+        var rodada = p.Rodada is { } r ? $"Rodada {r}" : "Partida";
+        if (p.DataHora is not { } d) return rodada;
+        var hoje = DateTimeOffset.Now.Date;
+        var dia = d.Date == hoje ? "hoje" : d.Date == hoje.AddDays(1) ? "amanhã" : d.ToString("dd/MM");
+        var hora = d.Minute == 0 ? $"{d.Hour}h" : $"{d.Hour}h{d.Minute:00}";
+        return $"{rodada} · {dia} · {hora}";
+    }
+
+    // "Última: 24/11 · 3 × 1"
+    private string TextoDaUltima()
+    {
+        if (erroPartidas is not null) return "Criar partidas e lançar as súmulas";
+        if (ultima is null) return partidas is null ? "Carregando…" : "Nenhuma encerrada ainda";
+        var data = ultima.DataHora is { } d ? d.ToString("dd/MM") : $"rodada {ultima.Rodada}";
+        var placar = ultima.PlacarVermelho is { } v && ultima.PlacarAmarelo is { } a ? $" · {v} × {a}" : "";
+        return $"Última: {data}{placar}";
     }
 
     private async Task AlternarMercado()
@@ -100,5 +310,63 @@
         }
         catch (ErroMercadoException ex) { erroMercado = ex.Message; }
         mercadoOcupado = false;
+    }
+
+    // ----- Recuperar senha (migração 0007) -----
+    private bool janelaSenha;
+    private List<ContaUsuario>? contas;
+    private string? contaSenha;
+    private string? codigoGerado, contaDoCodigo, erroSenha;
+    private bool senhaOcupado, copiado;
+
+    private async Task AbrirSenha()
+    {
+        janelaSenha = true;
+        erroSenha = null;
+        if (contas is not null) return;
+        try { contas = await Sumula.ListarContasAsync(); }
+        catch (ErroAdminException ex) { erroSenha = ex.Message; }
+    }
+
+    private void FecharSenha()
+    {
+        janelaSenha = false;
+        codigoGerado = null;
+        contaSenha = null;
+        copiado = false;
+    }
+
+    private async Task GerarCodigo()
+    {
+        if (!Guid.TryParse(contaSenha, out var id)) return;
+        var conta = contas?.FirstOrDefault(c => c.Id == id);
+        erroSenha = null;
+        copiado = false;
+        senhaOcupado = true;
+        try
+        {
+            var (codigo, _) = await Sumula.GerarCodigoSenhaAsync(id);
+            codigoGerado = codigo;
+            contaDoCodigo = conta?.NomeUsuario ?? "";
+        }
+        catch (ErroAdminException ex)
+        {
+            erroSenha = ex.Message.Contains("admin_gerar_codigo_senha")
+                ? "A recuperação de senha ainda não foi ativada: rode a migração 0007 no Supabase."
+                : ex.Message;
+        }
+        senhaOcupado = false;
+    }
+
+    private async Task CopiarCodigo()
+    {
+        var texto = $"Seu código para trocar a senha do Cartola: {codigoGerado}\n" +
+                    $"No login, toque em \"Esqueci minha senha\", digite o usuário {contaDoCodigo}, o código e a senha nova. Vale 24 horas.";
+        try
+        {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", texto);
+            copiado = true;
+        }
+        catch { erroSenha = "Não deu para copiar. Copie o código à mão."; }
     }
 }

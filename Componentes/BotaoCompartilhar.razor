@@ -1,0 +1,134 @@
+@using SumulaCartolaProject.Models
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@*
+    "Compartilhar no WhatsApp" (trazido do Rivvals, 11/12/2026): monta uma IMAGEM com o que a tela mostra
+    (times, resultado, ranking, escalação) e abre o compartilhar do celular, que leva para o WhatsApp.
+
+        <BotaoCompartilhar Montar="MontarCartaoAsync" />
+
+    Dois toques, de propósito: o 1º prepara a imagem e mostra a PRÉVIA numa janela; o 2º ("Enviar") abre o
+    compartilhar. O celular só deixa abrir o compartilhar logo depois de um toque, e desenhar a imagem demora
+    um pouco (ver wwwroot/js/cartao.js). No computador a imagem é baixada.
+
+    Quem diz O QUE vai na imagem é a tela (Montar devolve um CartaoCompartilhado, de Models).
+    Compacto: uma pílula pequena, para ir ao lado de um título.
+*@
+
+<button type="button" class="compartilhar @(Compacto ? "compacto" : "") @Classe" @onclick="PrepararAsync" disabled="@(preparando || Desligado)"
+        title="@Texto" aria-label="@(Compacto ? Texto : null)">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+        <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+    </svg>
+    <span>@(preparando ? (Compacto ? "…" : "Preparando a imagem…") : Texto)</span>
+</button>
+
+@if (erro is not null)
+{
+    <p class="erro compartilhar-erro" role="alert">@erro</p>
+}
+
+@if (previa is not null)
+{
+    <div class="previa-fundo" @onclick="FecharAsync">
+        <div class="previa pt-janela compartilhar-janela" role="dialog" aria-modal="true" aria-label="Compartilhar" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Compartilhar</h3>
+                <button type="button" class="adm-icone" @onclick="FecharAsync" aria-label="Fechar">✕</button>
+            </div>
+            <img class="compartilhar-previa" src="@previa" alt="A imagem que vai ser compartilhada" />
+            @if (aviso is not null)
+            {
+                <p class="compartilhar-aviso" role="status">@aviso</p>
+            }
+            <div class="compartilhar-botoes">
+                <button type="button" class="botao" @onclick="EnviarAsync">Enviar</button>
+                <button type="button" class="botao-sec" @onclick="FecharAsync">Fechar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Monta o cartão com o que a tela mostra agora (null = nada para compartilhar).</summary>
+    [Parameter, EditorRequired] public Func<Task<CartaoCompartilhado?>> Montar { get; set; } = default!;
+
+    [Parameter] public string Texto { get; set; } = "Compartilhar no WhatsApp";
+
+    /// <summary>Uma pílula pequena, do tamanho do texto, em vez do botão largo.</summary>
+    [Parameter] public bool Compacto { get; set; }
+
+    [Parameter] public bool Desligado { get; set; }
+
+    [Parameter] public string? Classe { get; set; }
+
+    private IJSObjectReference? modulo;
+    private bool preparando;
+    private string? previa;   // o link da imagem pronta (blob:)
+    private string? erro;
+    private string? aviso;
+
+    private async Task PrepararAsync()
+    {
+        erro = null;
+        aviso = null;
+        preparando = true;
+        try
+        {
+            var cartao = await Montar();
+            if (cartao is null)
+            {
+                erro = "Ainda não tem nada para compartilhar aqui.";
+                return;
+            }
+            modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
+            previa = await modulo.InvokeAsync<string>("preparar", cartao);
+        }
+        catch (JSException)
+        {
+            erro = "Não foi possível montar a imagem neste aparelho.";
+        }
+        finally
+        {
+            preparando = false;
+        }
+    }
+
+    // Sem nenhum "await" antes do JavaScript: o compartilhar precisa sair colado no toque.
+    private async Task EnviarAsync()
+    {
+        if (modulo is null)
+            return;
+        var resultado = await modulo.InvokeAsync<string>("enviar");
+        if (resultado == "compartilhado")
+            await FecharAsync();
+        else if (resultado == "baixado")
+            aviso = "A imagem foi baixada. É só mandar no grupo do WhatsApp.";
+    }
+
+    private async Task FecharAsync()
+    {
+        previa = null;
+        aviso = null;
+        if (modulo is not null)
+            await modulo.InvokeVoidAsync("descartar");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (modulo is null)
+            return;
+        try
+        {
+            await modulo.InvokeVoidAsync("descartar");
+            await modulo.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // A página fechou: não tem o que limpar.
+        }
+    }
+}

@@ -15,12 +15,57 @@
         <p>Escale seus atletas e dispute o ranking.</p>
     </div>
 
+    @if (recuperando)
+    {
+        @* "Esqueci minha senha": o login não tem e-mail de verdade, então o admin gera um código (migração 0007). *@
+        <form class="formulario" @onsubmit="TrocarSenha">
+            <h2 class="login-titulo">Esqueci minha senha</h2>
+            <p class="login-explica">
+                Peça ao admin um <strong>código de recuperação</strong> (ele gera no painel do admin e te manda).
+                O código vale 24 horas e serve uma vez só.
+            </p>
+
+            <label>
+                Nome de usuário
+                <input @bind="nomeUsuario" @bind:event="oninput" autocomplete="username"
+                       autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ex.: joao" />
+            </label>
+            <label>
+                Código de recuperação
+                <input @bind="codigo" @bind:event="oninput" autocomplete="one-time-code" maxlength="12"
+                       autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ex.: K7MQ2XPA" />
+            </label>
+            <label>
+                Senha nova
+                <CampoSenha @bind-Valor="senha" Autocomplete="new-password" Placeholder="mínimo 6 caracteres" />
+            </label>
+            <label>
+                Confirmar senha nova
+                <CampoSenha @bind-Valor="confirmacao" Autocomplete="new-password" />
+            </label>
+
+            @if (erro is not null)
+            {
+                <div class="erro" role="alert">@erro</div>
+            }
+
+            <button class="botao" type="submit" disabled="@carregando">@(carregando ? "Aguarde…" : "Trocar a senha")</button>
+            <button type="button" class="login-link" @onclick="() => AbrirRecuperacao(false)">‹ Voltar para o login</button>
+        </form>
+    }
+    else
+    {
     <div class="abas">
         <button type="button" class="@(!modoCadastro ? "ativa" : "")" @onclick="() => Alternar(false)">Entrar</button>
         <button type="button" class="@(modoCadastro ? "ativa" : "")" @onclick="() => Alternar(true)">Criar conta</button>
     </div>
 
     <form class="formulario" @onsubmit="Enviar">
+        @if (aviso is not null)
+        {
+            <div class="login-ok" role="status">@aviso</div>
+        }
+
         <label>
             Nome de usuário
             <input @bind="nomeUsuario" @bind:event="oninput" autocomplete="username"
@@ -37,15 +82,14 @@
 
         <label>
             Senha
-            <input type="password" @bind="senha" @bind:event="oninput"
-                   autocomplete="@(modoCadastro ? "new-password" : "current-password")" placeholder="mínimo 6 caracteres" />
+            <CampoSenha @bind-Valor="senha" Autocomplete="@(modoCadastro ? "new-password" : "current-password")" Placeholder="mínimo 6 caracteres" />
         </label>
 
         @if (modoCadastro)
         {
             <label>
                 Confirmar senha
-                <input type="password" @bind="confirmacao" @bind:event="oninput" autocomplete="new-password" />
+                <CampoSenha @bind-Valor="confirmacao" Autocomplete="new-password" />
             </label>
         }
 
@@ -57,7 +101,13 @@
         <button class="botao" type="submit" disabled="@carregando">
             @(carregando ? "Aguarde…" : modoCadastro ? "Criar conta" : "Entrar")
         </button>
+
+        @if (!modoCadastro)
+        {
+            <button type="button" class="login-link" @onclick="() => AbrirRecuperacao(true)">Esqueci minha senha</button>
+        }
     </form>
+    }
 </div>
 
 @code {
@@ -68,6 +118,9 @@
     private string senha = "";
     private string confirmacao = "";
     private string? erro;
+    private string? aviso;
+    private bool recuperando;
+    private string codigo = "";
 
     protected override void OnInitialized()
     {
@@ -78,11 +131,48 @@
     {
         modoCadastro = cadastro;
         erro = null;
+        aviso = null;
+    }
+
+    private void AbrirRecuperacao(bool abrir)
+    {
+        recuperando = abrir;
+        modoCadastro = false;
+        erro = null;
+        aviso = null;
+        senha = "";
+        confirmacao = "";
+        codigo = "";
+    }
+
+    private async Task TrocarSenha()
+    {
+        erro = null;
+        if (!ServicoAutenticacao.NomeUsuarioValido(nomeUsuario)) { erro = "Digite o seu nome de usuário."; return; }
+        if (codigo.Trim().Length < 8) { erro = "Digite o código de 8 letras que o admin mandou."; return; }
+        if (senha.Length < 6) { erro = "A senha deve ter pelo menos 6 caracteres."; return; }
+        if (senha != confirmacao) { erro = "As senhas não conferem."; return; }
+
+        carregando = true;
+        try
+        {
+            erro = await Auth.RedefinirSenhaComCodigoAsync(nomeUsuario, codigo, senha);
+            if (erro is not null) return;
+
+            // Volta para o login com o usuário já preenchido
+            AbrirRecuperacao(false);
+            aviso = "Senha trocada! Entre com a senha nova.";
+        }
+        finally
+        {
+            carregando = false;
+        }
     }
 
     private async Task Enviar()
     {
         erro = null;
+        aviso = null;
 
         if (!ServicoAutenticacao.NomeUsuarioValido(nomeUsuario))
         { erro = "Nome de usuário: 3 a 30 caracteres, só letras, números, ponto, hífen ou sublinhado."; return; }
@@ -135,6 +225,12 @@
             object-fit: contain;
             filter: drop-shadow(0 4px 10px rgba(0,0,0,.45));
         }
+
+    .login-titulo {
+        margin: 0;
+        font-size: 1.2rem;
+        text-align: center;
+    }
 
     .login-marca h1:focus {
         outline: none;

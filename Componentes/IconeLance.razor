@@ -1,0 +1,74 @@
+﻿@*
+    O desenho de cada tipo de lance (vindo do Rivvals): súmula, linha do tempo, estatísticas e regras.
+
+    Os desenhos ficam em wwwroot/img/lances/<chave>.webp: brancos, com fundo transparente. O arquivo é usado
+    como MÁSCARA (o formato do desenho) e a cor do lance preenche (--lance-<chave> em sumula-linha.css). Os
+    cartões são só o cartão inclinado, em SVG, na cor do cartão.
+
+    Uso: <IconeLance Chave="@LancesSumula.Gol" Tamanho="28" />
+    O desenho é enfeite (aria-hidden); passe Rotulo quando o nome do lance não estiver escrito ao lado.
+
+    O endereço do desenho vai COMPLETO (Nav.BaseUri): url() dentro de variável de CSS é resolvido a partir da
+    pasta do arquivo CSS que usa a variável (css/components/), e "img/lances/..." relativo virava 404.
+*@
+@inject NavigationManager Nav
+
+<span class="icone-lance" style="--cor-desenho: @CorDe(Chave); width: @(Tamanho)px; height: @(Tamanho)px"
+      role="@(Rotulo is null ? null : "img")" aria-label="@Rotulo" aria-hidden="@(Rotulo is null ? "true" : null)"
+      title="@Rotulo">
+    @if (EhCartao(Chave))
+    {
+        <svg class="icone-lance-desenho" viewBox="0 0 48 48" focusable="false">
+            <g transform="rotate(12 24 23)">
+                <rect x="12" y="5" width="24" height="36" rx="3" fill="var(--cor-desenho)" />
+            </g>
+        </svg>
+    }
+    else
+    {
+        <span class="icone-lance-desenho pintado" style="--desenho: url('@(Nav.BaseUri)img/lances/@(Arquivo(Chave)).webp')"></span>
+    }
+</span>
+
+@code {
+    /// <summary>A chave do lance (<see cref="LancesSumula"/>: "gol", "amarelo"...).</summary>
+    [Parameter, EditorRequired] public string Chave { get; set; } = "";
+
+    [Parameter] public int Tamanho { get; set; } = 28;
+
+    /// <summary>Texto para o leitor de tela, quando o nome do lance não está escrito ao lado.</summary>
+    [Parameter] public string? Rotulo { get; set; }
+
+    private static bool EhCartao(string chave) =>
+        chave is LancesSumula.Amarelo or LancesSumula.Azul or LancesSumula.Vermelho;
+
+    // As chaves do banco usam o mesmo nome dos arquivos, menos o chute ao gol (o arquivo é "chute_ao_gol").
+    public static string Arquivo(string chave) => chave switch
+    {
+        LancesSumula.ChuteGol => "chute_ao_gol",
+        LancesSumula.Gol or LancesSumula.Assistencia or LancesSumula.Defesa or LancesSumula.Desarme
+            or LancesSumula.FaltaCometida or LancesSumula.GolContra or LancesSumula.PasseCerto or LancesSumula.PasseErrado
+            or LancesSumula.PenaltiCometido or LancesSumula.PenaltiPerdido => chave,
+        _ => LancesSumula.Gol
+    };
+
+    /// <summary>A cor do lance (as mesmas do Rivvals), pronta para usar em style.</summary>
+    public static string CorDe(string chave) => chave switch
+    {
+        LancesSumula.Gol => "#19C98A",
+        LancesSumula.Assistencia => "#22B8CF",
+        LancesSumula.GolContra => "#FB923C",
+        LancesSumula.Amarelo => "#F5C518",
+        LancesSumula.Vermelho => "#E5484D",
+        LancesSumula.Azul => "#3B82F6",
+        LancesSumula.ChuteGol => "#A3E635",
+        LancesSumula.Defesa => "#8B5CF6",
+        LancesSumula.PenaltiCometido => "#F43F5E",
+        LancesSumula.PenaltiPerdido => "#FDA4AF",
+        LancesSumula.PasseCerto => "#2DD4BF",
+        LancesSumula.PasseErrado => "#F87171",
+        LancesSumula.FaltaCometida => "#D97706",
+        LancesSumula.Desarme => "#94A3B8",
+        _ => "#8FA39A"
+    };
+}

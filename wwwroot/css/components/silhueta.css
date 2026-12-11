@@ -1,0 +1,110 @@
+/* Silhueta escolhida no lugar da foto (Componentes/SilhuetaEscolhida.razor, vinda do Rivvals).
+   O lugar (foto-redonda, molde-foto, carta-foto, foto) dá o tamanho e o formato; aqui entram o fundo na cor
+   escolhida e a figura: um retângulo pintado na cor da silhueta, recortado pela forma do arquivo (mask). */
+.sil-esc {
+    background: var(--sil-fundo) !important;
+    overflow: hidden;
+}
+
+span.sil-esc {
+    display: block;
+}
+
+    .sil-esc .sil-esc-desenho {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: var(--sil-figura);
+        /* normal: a largura da pose enche o círculo e o alto da pose fica em cima (o rosto e os ombros) */
+        -webkit-mask: var(--silhueta) center 12% / 100% auto no-repeat;
+        mask: var(--silhueta) center 12% / 100% auto no-repeat;
+    }
+
+    /* Inteira (seletor e carta grande): a pose toda, encostada embaixo, com folga */
+    .sil-esc.inteira .sil-esc-desenho {
+        width: 84%;
+        height: 84%;
+        margin: 8% auto 0;
+        -webkit-mask-size: contain;
+        mask-size: contain;
+        -webkit-mask-position: center bottom;
+        mask-position: center bottom;
+    }
+
+/* ---------- Seletor de silhueta (Componentes/EscolherSilhueta.razor) ---------- */
+.sel-sil {
+    max-width: 34rem;
+}
+
+.sel-sil-grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr));
+    gap: .5rem;
+    margin: .5rem 0 .75rem;
+}
+
+.sel-sil-opcao {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    background: none;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+    .sel-sil-opcao .sil-esc,
+    .sel-sil-opcao .sel-sil-nenhuma {
+        width: 100%;
+        height: 100%;
+        border-radius: 14px;
+    }
+
+    .sel-sil-opcao.escolhida {
+        border-color: var(--acento);
+    }
+
+.sel-sil-nenhuma {
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, .06);
+    color: var(--suave);
+    font-size: .72rem;
+    font-weight: 700;
+    text-align: center;
+}
+
+.sel-sil-cores {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem;
+    margin: .4rem 0 .75rem;
+}
+
+.sel-sil-cor {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 2px solid rgba(255, 255, 255, .15);
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--c1) 50%, var(--c2) 50%);
+    cursor: pointer;
+}
+
+    .sel-sil-cor.escolhida {
+        border-color: var(--texto);
+        box-shadow: 0 0 0 2px var(--acento);
+    }
+
+.sel-sil-previa {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: .5rem;
+}
+
+    .sel-sil-previa .sil-esc {
+        width: 4.5rem;
+        height: 4.5rem;
+        border-radius: 50%;
+    }

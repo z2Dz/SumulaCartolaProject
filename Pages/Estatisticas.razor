@@ -1,0 +1,313 @@
+﻿@page "/estatisticas"
+@page "/historico"
+@using System.Globalization
+@inject ServicoEstatisticas Servico
+@inject ServicoHistorico Historico
+@inject AuthenticationStateProvider Autenticacao
+@inject NavigationManager Nav
+
+@*
+    Estatísticas: o ano no topo (Geral = toda a história desde 2008) vale para as duas abas.
+      ATLETAS (aberta, sem login; /historico cai aqui): a artilharia da pelada. Os números são os da Temporada
+        (totais digitados + jogos lançados + súmulas), os mesmos do admin. Tocar num jogador abre a ficha embaixo
+        da linha: os números do ano, a história e os gols ANO A ANO; com login, também o que só existe nos jogos
+        lançados lance a lance na súmula do app (vitórias, radar, lances).
+      JOGOS (com login): um cartão por partida finalizada na súmula do app.
+*@
+
+<PageTitle>Estatísticas · Cartola dos Amigos</PageTitle>
+
+<div class="pagina est larga">
+    <header class="est-topo">
+        <div>
+            <h1>Estatísticas</h1>
+            <p class="suave">@Subtitulo</p>
+        </div>
+    </header>
+
+    @if (Anos.Count > 0)
+    {
+        <div class="est-anos" role="group" aria-label="Temporada">
+            <button type="button" class="@(anoSel == 0 ? "on" : "")" aria-pressed="@(anoSel == 0)" @onclick="() => TrocarAno(0)">Geral</button>
+            @foreach (var a in Anos)
+            {
+                var esteAno = a;
+                <button type="button" class="@(anoSel == esteAno ? "on" : "")" aria-pressed="@(anoSel == esteAno)" @onclick="() => TrocarAno(esteAno)">@esteAno</button>
+            }
+        </div>
+    }
+
+    <nav class="est-abas" role="tablist" aria-label="O que ver">
+        <button type="button" role="tab" aria-selected="@(aba == Aba.Atletas)" class="@(aba == Aba.Atletas ? "on" : "")" @onclick="() => aba = Aba.Atletas">Atletas</button>
+        <button type="button" role="tab" aria-selected="@(aba == Aba.Jogos)" class="@(aba == Aba.Jogos ? "on" : "")" @onclick="() => aba = Aba.Jogos">Jogos</button>
+    </nav>
+
+    @if (aba == Aba.Atletas)
+    {
+        @if (erroHistorico is not null)
+        {
+            <div class="erro" role="alert">
+                @erroHistorico
+                <button type="button" class="botao-sec" @onclick="CarregarHistorico">Tentar de novo</button>
+            </div>
+        }
+        else if (!historicoCarregado)
+        {
+            <ul class="est-lista" aria-busy="true" aria-label="Carregando">
+                @for (var i = 0; i < 6; i++)
+                {
+                    <li class="est-esqueleto"><span></span><span></span><span></span></li>
+                }
+            </ul>
+        }
+        else
+        {
+            <ArtilhariaHistorica Jogadores="jogadoresHist" Gols="golsHist" Ano="anoSel" Eu="Eu">
+                <Ficha Context="f"><FichaDoAtleta Dados="f" Tela="tela" JogadoresHist="jogadoresHist" GolsHist="golsHist" Ano="anoSel" Logado="logado" OnTrocarAno="TrocarAno" LinkPerfil="@(Eu is not null && f.AtletaId == Eu)" /></Ficha>
+            </ArtilhariaHistorica>
+        }
+    }
+    else if (!logado)
+    {
+        <div class="est-entrar">
+            <strong>Entre para ver os jogos</strong>
+            <p class="suave">Os jogos lance a lance são só para quem tem conta. A artilharia, na aba Atletas, fica aberta para todos.</p>
+            <a class="botao" href="login">Entrar</a>
+        </div>
+    }
+    else if (erro is not null)
+    {
+        <div class="erro" role="alert">
+            @erro
+            <button type="button" class="botao-sec" @onclick="Carregar">Tentar de novo</button>
+        </div>
+    }
+    else if (tela is null)
+    {
+        <ul class="est-lista" aria-busy="true" aria-label="Carregando">
+            @for (var i = 0; i < 6; i++)
+            {
+                <li class="est-esqueleto"><span></span><span></span><span></span></li>
+            }
+        </ul>
+    }
+    else if (tela.Jogos.Count == 0)
+    {
+        <p class="est-vazio">@(ano is { } esse && esse < PrimeiroAnoDoApp ? $"Em {esse} ainda não havia súmula no app: os gols desse ano estão na aba Atletas." : $"Ainda não há partida finalizada{(ano is null ? "" : $" em {ano}")}. Os jogos aparecem quando o admin finaliza a súmula.")</p>
+    }
+    else
+    {
+            <ol class="est-lista">
+                @foreach (var jogo in tela.Jogos)
+                {
+                    var abertoAqui = jogoAberto == jogo.Id;
+                    <li class="est-cartao @(abertoAqui ? "aberto" : "")" @key="jogo.Id">
+                        <button type="button" class="est-jogo" aria-expanded="@abertoAqui" @onclick="() => AlternarJogo(jogo)">
+                            <span class="est-jogo-topo">
+                                <strong>@(jogo.Rodada is null ? "Partida" : $"Rodada {jogo.Rodada}")</strong>
+                                <small>@(jogo.DataHora?.ToString("ddd, dd/MM/yyyy", PtBr) ?? "") · @jogo.Presentes presentes</small>
+                            </span>
+                            <span class="est-placar">
+                                <span class="lado"><Escudo Config="TimePelada.EscudoVermelho" Tamanho="30" /> Vermelho</span>
+                                <strong>@jogo.PlacarVermelho <span>x</span> @jogo.PlacarAmarelo</strong>
+                                <span class="lado direito">Amarelo <Escudo Config="TimePelada.EscudoAmarelo" Tamanho="30" /></span>
+                            </span>
+                            <span class="est-jogo-numeros">
+                                <span><IconeLance Chave="@LancesSumula.Gol" Tamanho="16" /> @jogo.Gols gols</span>
+                                <span><IconeLance Chave="@LancesSumula.Assistencia" Tamanho="16" /> @jogo.Assistencias assist.</span>
+                                <span><IconeLance Chave="@LancesSumula.Amarelo" Tamanho="16" Rotulo="Amarelos" /> @jogo.Amarelos</span>
+                                @if (jogo.Azuis > 0) { <span><IconeLance Chave="@LancesSumula.Azul" Tamanho="16" Rotulo="Azuis" /> @jogo.Azuis</span> }
+                                <span><IconeLance Chave="@LancesSumula.Vermelho" Tamanho="16" Rotulo="Vermelhos" /> @jogo.Vermelhos</span>
+                            </span>
+                            @if (jogo.Artilheiros.Count > 0)
+                            {
+                                <span class="est-artilheiro">@(jogo.Artilheiros.Count == 1 ? "Artilheiro" : "Artilheiros"): <strong>@string.Join(", ", jogo.Artilheiros)</strong></span>
+                            }
+                        </button>
+
+                        <div class="est-gaveta" inert="@(!abertoAqui)">
+                            <div class="est-gaveta-dentro">
+                                @if (abertoAqui)
+                                {
+                                    @* Mandar o resultado no grupo do WhatsApp (os geradores do Rivvals, Services/CartoesDoApp). *@
+                                    <div class="compartilhar-linha">
+                                        <BotaoCompartilhar Montar="() => CartaoDoJogoAsync(jogo)" Texto="Compartilhar o resultado" Compacto="true" />
+                                    </div>
+                                    @* A linha do tempo (lances um a um, migração 0004), igual à da súmula. Jogos antigos não têm. *@
+                                    @if (LinhaDoJogo(jogo) is { Count: > 0 } linhaDoJogo)
+                                    {
+                                        <ol class="sm3-linha est-linha-tempo" aria-label="Lances do jogo">
+                                            <li class="sm3-ponta"><span>Apito inicial</span></li>
+                                            @{ var tempoAnterior = -1; int golsV = 0, golsA = 0; }
+                                            @foreach (var lc in linhaDoJogo)
+                                            {
+                                                if (tempoAnterior == 1 && lc.Tempo == 2)
+                                                {
+                                                    <li class="sm3-ponta"><span>Intervalo</span></li>
+                                                }
+                                                tempoAnterior = lc.Tempo;
+                                                if (lc.Tipo == LancesSumula.Gol) { if (lc.Lado == TimePelada.Vermelho) golsV++; else golsA++; }
+                                                else if (lc.Tipo == LancesSumula.GolContra) { if (lc.Lado == TimePelada.Vermelho) golsA++; else golsV++; }
+                                                var info = LancesSumula.Todos.FirstOrDefault(t => t.Chave == lc.Tipo);
+                                                <li class="sm3-lance @(lc.Lado == TimePelada.Amarelo ? "direita" : "esquerda") @(lc.Tipo == LancesSumula.Gol ? "sm2-tl-gol" : "")">
+                                                    <span class="sm3-marco"><IconeLance Chave="@lc.Tipo" Tamanho="28" /></span>
+                                                    <span class="sm3-conteudo">
+                                                        @if (lc.Tempo > 0 || lc.Minuto is not null)
+                                                        {
+                                                            <span class="sm3-quando">
+                                                                @if (lc.Tempo > 0) { <span>@(lc.Tempo)T</span> }
+                                                                @if (lc.Minuto is { } min) { <strong>@(min)'</strong> }
+                                                            </span>
+                                                        }
+                                                        <span class="sm3-dados">
+                                                            <strong class="sm3-atleta">@lc.Nome</strong>
+                                                            <span class="sm3-so-leitor">@(info.Nome ?? lc.Tipo)</span>
+                                                            @if (lc.AssistenteNome is { } assist)
+                                                            {
+                                                                <span class="sm3-segundo">assist. @assist</span>
+                                                            }
+                                                            else if (lc.Tipo is LancesSumula.Gol or LancesSumula.GolContra)
+                                                            {
+                                                                <span class="sm3-segundo">@(lc.Tipo == LancesSumula.GolContra ? "gol contra · " : "")@golsV × @golsA</span>
+                                                            }
+                                                        </span>
+                                                    </span>
+                                                </li>
+                                            }
+                                            <li class="sm3-ponta"><span>Fim de jogo</span></li>
+                                        </ol>
+                                    }
+                                    else if (!lancesDosJogos.ContainsKey(jogo.Id))
+                                    {
+                                        <p class="suave est-carregando-linha">Carregando lances…</p>
+                                    }
+                                    <div class="est-quem">
+                                        @foreach (var lado in new[] { TimePelada.Vermelho, TimePelada.Amarelo })
+                                        {
+                                            var doLado = jogo.QuemJogou.Where(q => q.Lado == lado).ToList();
+                                            <div class="est-time @TimePelada.Css(lado)">
+                                                <p class="est-time-nome"><span class="bolinha" aria-hidden="true"></span>@TimePelada.Rotulo(lado) <small>@doLado.Count</small></p>
+                                                <ul>
+                                                    @foreach (var q in doLado)
+                                                    {
+                                                        <li>
+                                                            <span>@q.Nome</span>
+                                                            <span class="est-quem-lances">
+                                                                @for (var g = 0; g < q.Gols; g++) { <IconeLance Chave="@LancesSumula.Gol" Tamanho="14" Rotulo="Gol" /> }
+                                                                @for (var g = 0; g < q.Assistencias; g++) { <IconeLance Chave="@LancesSumula.Assistencia" Tamanho="14" Rotulo="Assistência" /> }
+                                                                @for (var g = 0; g < q.GolsContra; g++) { <IconeLance Chave="@LancesSumula.GolContra" Tamanho="14" Rotulo="Gol contra" /> }
+                                                                @for (var g = 0; g < q.Amarelos; g++) { <IconeLance Chave="@LancesSumula.Amarelo" Tamanho="14" Rotulo="Amarelo" /> }
+                                                                @for (var g = 0; g < q.Azuis; g++) { <IconeLance Chave="@LancesSumula.Azul" Tamanho="14" Rotulo="Azul" /> }
+                                                                @for (var g = 0; g < q.Vermelhos; g++) { <IconeLance Chave="@LancesSumula.Vermelho" Tamanho="14" Rotulo="Vermelho" /> }
+                                                            </span>
+                                                        </li>
+                                                    }
+                                                </ul>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ol>
+    }
+</div>
+
+@code {
+    private enum Aba { Atletas, Jogos }
+
+    private Task<CartaoCompartilhado?> CartaoDoJogoAsync(JogoEstatistica jogo) =>
+        Task.FromResult<CartaoCompartilhado?>(CartoesDoApp.DoJogo(jogo, lancesDosJogos.GetValueOrDefault(jogo.Id)));
+
+    private static readonly CultureInfo PtBr = new("pt-BR");
+
+    private TelaEstatisticas? tela;
+    private string? erro;
+    private int anoSel = DateTime.Now.Year;    // 0 = Geral (toda a história); vale para as duas abas
+    private int? ano => anoSel == 0 ? null : anoSel;
+    private Aba aba = Aba.Atletas;
+    private bool logado;
+
+    // ----- O histórico de gols desde 2008 (aberto, sem login) -----
+    private List<HistoricoArtilheiro> jogadoresHist = new();
+    private List<HistoricoGol> golsHist = new();
+    private bool historicoCarregado;
+    private string? erroHistorico;
+    private Guid? jogoAberto;
+
+    // Linha do tempo de cada jogo aberto (carrega ao abrir, uma vez só)
+    private readonly Dictionary<Guid, List<LanceSalvo>> lancesDosJogos = new();
+
+    private async Task AlternarJogo(JogoEstatistica jogo)
+    {
+        jogoAberto = jogoAberto == jogo.Id ? null : jogo.Id;
+        if (jogoAberto is null || lancesDosJogos.ContainsKey(jogo.Id)) return;
+        var lista = await Servico.LancesDoJogoAsync(jogo.Id);
+        lancesDosJogos[jogo.Id] = lista;
+    }
+
+    /// <summary>Os lances do jogo, só se os gols baterem com o placar (senão a súmula foi mexida por fora e a linha estaria errada).</summary>
+    private List<LanceSalvo>? LinhaDoJogo(JogoEstatistica jogo)
+    {
+        if (!lancesDosJogos.TryGetValue(jogo.Id, out var lista) || lista.Count == 0) return null;
+        var gols = lista.Count(l => l.Tipo is LancesSumula.Gol or LancesSumula.GolContra);
+        return gols == jogo.PlacarVermelho + jogo.PlacarAmarelo ? lista : null;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var estado = await Autenticacao.GetAuthenticationStateAsync();
+        logado = estado.User.Identity?.IsAuthenticated == true;
+        await CarregarHistorico();
+        if (logado) await Carregar();
+    }
+
+    private async Task CarregarHistorico()
+    {
+        erroHistorico = null;
+        try
+        {
+            (jogadoresHist, golsHist) = await Historico.CarregarAsync();
+            historicoCarregado = true;
+        }
+        catch (Exception ex) { erroHistorico = "Não foi possível carregar a artilharia: " + ex.Message; }
+        // Sem gol no ano atual ainda (começo de temporada), abre no último ano que tem
+        if (anoSel != 0 && !Anos.Contains(anoSel)) anoSel = Anos.FirstOrDefault();
+    }
+
+    private async Task Carregar()
+    {
+        erro = null;
+        tela = null;
+        try { tela = await Servico.CarregarAsync(ano); }
+        catch (ErroEstatisticasException ex) { erro = ex.Message; }
+    }
+
+    // "Geral" + todos os anos que têm gol no histórico ou partida no app, do mais novo para o mais velho.
+    private List<int> Anos => golsHist.Where(g => g.Ano.HasValue).Select(g => g.Ano!.Value)
+        .Concat(tela?.Anos ?? Enumerable.Empty<int>())
+        .Distinct().OrderByDescending(a => a).ToList();
+
+    private int PrimeiroAnoDoApp => tela?.Anos.Count > 0 ? tela.Anos.Min() : DateTime.Now.Year;
+    private int? PrimeiroAnoDoHistorico => golsHist.Where(g => g.Ano.HasValue).Select(g => g.Ano).DefaultIfEmpty().Min();
+
+    private string Subtitulo => aba == Aba.Atletas
+        ? (PrimeiroAnoDoHistorico is { } p ? $"Artilheiros da pelada desde {p}" : "Artilheiros da pelada")
+        : tela is not null
+            ? (tela.Jogos.Count == 1 ? "1 partida finalizada" : $"{tela.Jogos.Count} partidas finalizadas") + (ano is null ? "" : $" em {ano}")
+            : "Cada jogo lance a lance";
+
+    private async Task TrocarAno(int novo)
+    {
+        if (novo == anoSel) return;
+        anoSel = novo;
+        jogoAberto = null;
+        if (logado) await Carregar();
+    }
+
+    // O atleta da conta de quem está vendo (a linha dele aparece marcada e a ficha já abre).
+    private Guid? Eu => tela?.Atletas.FirstOrDefault(a => a.EuMesmo)?.AtletaId;
+
+}

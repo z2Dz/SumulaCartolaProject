@@ -1,12 +1,13 @@
-@page "/admin/sumula"
+﻿@page "/admin/sumula"
 @attribute [Authorize(Roles = "admin")]
 @inject ServicoSumula Servico
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
 <PageTitle>Súmula · Cartola dos Amigos</PageTitle>
 
 <div class="pagina adm fixa sm2">
-    <a class="adm-voltar sm2-voltar" href="admin/cartola"><IconeUi Nome="voltar" Tamanho="16" /> Partidas</a>
-    <h1>Súmula</h1>
+    <a class="adm-voltar sm2-voltar" href="admin"><IconeUi Nome="voltar" Tamanho="16" /> Administração</a>
 
     @if (carregando)
     {
@@ -26,17 +27,10 @@
     }
     else
     {
+        @* O topo da partida, igual em Presença, Times e Súmula (vindo do Rivvals). *@
+        <TopoDaPartida Partidas="partidas" PartidaId="partida.Id" Aba="sumula" TrocaBloqueada="sujo" OnTrocarPartida="TrocarPartida" />
+
         <div class="sm2-filtros">
-            <span class="sm2-cal"><IconeUi Nome="calendario" Tamanho="26" /></span>
-            <label class="sm2-campo sm2-rodada" for="partida">
-                <small>Rodada</small>
-                <select id="partida" disabled="@sujo" @onchange="AoTrocarPartida">
-                    @foreach (var p in partidas)
-                    {
-                        <option value="@p.Id" selected="@(p.Id == partida.Id)">@p.Titulo</option>
-                    }
-                </select>
-            </label>
             <label class="sm2-campo sm2-status" for="status">
                 <small>Status</small>
                 <span class="sm2-dot @status"></span>
@@ -56,15 +50,48 @@
             <button type="button" class="sm2-add" @onclick="AbrirModal"><IconeUi Nome="mais" Tamanho="18" /> Adicionar atleta</button>
         </div>
 
-        <div class="sm2-placar" aria-label="Placar">
-            <img src="img/time-vermelho.png" alt="" />
-            <span class="sm2-nome">Vermelho</span>
-            <strong>@GolsDoLado(LinhaSumula.Casa)</strong>
-            <span class="sm2-x">x</span>
-            <strong>@GolsDoLado(LinhaSumula.Visitante)</strong>
-            <span class="sm2-nome">Amarelo</span>
-            <img src="img/time-amarelo.png" alt="" />
-        </div>
+        @* Cronômetro (migração 0005, vindo do Rivvals): o tempo que está correndo (ou o último) e o botão de começar o próximo.
+           O minuto do lance já vem preenchido por ele. *@
+        @if (!cronoIndisponivel)
+        {
+            var partidaFechada = partida.Finalizada || partida.Status == "cancelada";
+            @if (erroCrono is not null && !comecando)
+            {
+                <p class="erro">@erroCrono</p>
+            }
+            @if (crono.Ultimo is { } tempoAtual)
+            {
+                <CronometroDaSumula Periodo="tempoAtual" DiferencaDoRelogio="crono.DiferencaDoRelogio"
+                                    PodeEditar="!partidaFechada" Ocupado="cronoOcupado" Ultimo="true"
+                                    PodeApagar="PodeApagar(tempoAtual)"
+                                    OnAcao="acao => MexerAsync(tempoAtual.Id, acao)" />
+            }
+            @if (!partidaFechada && crono.Aberto is null && crono.ProximoNumero <= 2)
+            {
+                <button type="button" class="sm3-comecar @(crono.Periodos.Count == 0 ? "discreto" : "")" disabled="@cronoOcupado" @onclick="AbrirComecar">
+                    ⏱ @(crono.Periodos.Count == 0 ? "Ligar o cronômetro" : "Começar o 2º tempo")
+                </button>
+            }
+        }
+
+        @* Placar no estilo do Rivvals: onde o jogo está em cima, o escudo em cima do nome de cada time e os gols grandes no meio. *@
+        <section class="sm3-placar" aria-label="Placar">
+            @if (SituacaoDoJogo() is { Length: > 0 } situacao)
+            {
+                <p class="sm3-situacao">@situacao</p>
+            }
+            <span class="sm3-lado vermelho">
+                <Escudo Config="TimePelada.EscudoVermelho" Tamanho="56" />
+                <span class="sm3-nome">Vermelho</span>
+            </span>
+            <span class="sm3-gols" aria-label="@($"{GolsDoLado(LinhaSumula.Casa)} a {GolsDoLado(LinhaSumula.Visitante)}")">
+                <strong>@GolsDoLado(LinhaSumula.Casa)</strong><span class="sm3-x">×</span><strong>@GolsDoLado(LinhaSumula.Visitante)</strong>
+            </span>
+            <span class="sm3-lado amarelo">
+                <Escudo Config="TimePelada.EscudoAmarelo" Tamanho="56" />
+                <span class="sm3-nome">Amarelo</span>
+            </span>
+        </section>
 
         @if (!string.IsNullOrEmpty(erro))
         {
@@ -79,12 +106,12 @@
             <p class="adm-dica">Partida finalizada. Ao salvar, ela é reaberta e finalizada de novo para recalcular placar e pontos.</p>
         }
 
-        <div class="adm-abas sm2-abas">
-            <button type="button" class="vermelho" @onclick="() => AbrirLance(LinhaSumula.Casa)">
-                <img src="img/time-vermelho.png" alt="" /> Vermelho <IconeUi Nome="mais" Tamanho="16" />
+        <div class="sm3-lancar">
+            <button type="button" class="sm3-lancar-time vermelho" @onclick="() => AbrirLance(LinhaSumula.Casa)">
+                Vermelho <span aria-hidden="true">+</span>
             </button>
-            <button type="button" class="amarelo" @onclick="() => AbrirLance(LinhaSumula.Visitante)">
-                <img src="img/time-amarelo.png" alt="" /> Amarelo <IconeUi Nome="mais" Tamanho="16" />
+            <button type="button" class="sm3-lancar-time amarelo" @onclick="() => AbrirLance(LinhaSumula.Visitante)">
+                Amarelo <span aria-hidden="true">+</span>
             </button>
         </div>
 
@@ -92,61 +119,69 @@
             @{
                 var itens = LinhaDoTempo();
             }
-            <div class="sm2-tl" aria-label="Linha do tempo da partida">
-                @foreach (var it in itens)
-                {
-                    var lc = it.Ev;
-                    var num = NumeroDe(lc.AtletaId);
-                    <div class="sm2-tl-item @(lc.Lado == LinhaSumula.Casa ? "sm2-tl-esq" : "sm2-tl-dir") @ClasseTipo(lc.Tipo)" @key="lc.Id">
-                        <div class="sm2-tl-no">
-                            @if (EhGol(lc.Tipo))
-                            {
-                                <span>@($"{it.Casa}-{it.Visitante}")</span>
-                                <IconeUi Nome="bola" Tamanho="14" />
-                            }
-                            else
-                            {
-                                <span>@TempoTxt(lc)</span>
-                            }
-                        </div>
-                        <div class="sm2-tl-txt">
-                            <div class="sm2-tl-corpo">
-                                <span class="sm2-tl-chips">
-                                    <span class="sm2-tl-tempo">@TempoTxt(lc)</span>
-                                    @if (num is not null)
-                                    {
-                                        <span class="sm2-tl-num" title="Camisa neste jogo">@num</span>
-                                    }
-                                    <button type="button" class="sm2-tl-edit" title="Editar lance" aria-label="Editar lance" @onclick="() => AbrirEdicao(lc)">✎</button>
-                                    <button type="button" class="sm2-tl-x" title="Desfazer lance" aria-label="Desfazer lance" @onclick="() => DesfazerLance(lc)">✕</button>
-                                </span>
-                                <span class="sm2-tl-nomes">
-                                    <strong>@NomeDe(lc.AtletaId)</strong>
+            @* Linha do tempo no estilo do Rivvals: do apito inicial ao fim, uma linha tracejada no meio, o Vermelho à
+               esquerda e o Amarelo à direita. O desenho do lance fica em cima da linha; do lado, o tempo e o minuto e,
+               mais para fora, o nome (a assistência embaixo, em cinza). Tocar no lance abre corrigir/desfazer. *@
+            @if (itens.Count == 0)
+            {
+                <p class="sm3-vazio">Nenhum lance ainda. Toque em <strong>Vermelho +</strong> ou <strong>Amarelo +</strong> para registrar.</p>
+            }
+            else
+            {
+                <ol class="sm3-linha" aria-label="Lances (@lances.Count)">
+                    <li class="sm3-ponta"><span>Apito inicial@(partida.DataHora is { } dh ? $" · {dh:HH\\:mm}" : "")</span></li>
+                    @foreach (var it in itens)
+                    {
+                        if (it.Ev is not { } lc)
+                        {
+                            <li class="sm3-ponta"><span>Intervalo</span></li>
+                            continue;
+                        }
+                        var direita = lc.Lado == LinhaSumula.Visitante;
+                        <li class="sm3-lance @(direita ? "direita" : "esquerda") @ClasseTipo(lc.Tipo)" @key="lc.Id">
+                            <span class="sm3-marco"><IconeLance Chave="@ChaveDe(lc.Tipo)" Tamanho="28" /></span>
+                            <button type="button" class="sm3-conteudo" aria-label="Corrigir ou desfazer: @Resumo(lc)" @onclick="() => menuLance = lc">
+                                @if (lc.Tempo > 0 || lc.Minuto is not null)
+                                {
+                                    <span class="sm3-quando">
+                                        @if (lc.Tempo > 0)
+                                        {
+                                            <span>@(lc.Tempo)T</span>
+                                        }
+                                        @if (lc.Minuto is { } min)
+                                        {
+                                            <strong>@(min)'</strong>
+                                        }
+                                    </span>
+                                }
+                                <span class="sm3-dados">
+                                    <strong class="sm3-atleta">@NomeDe(lc.AtletaId)</strong>
+                                    <span class="sm3-so-leitor">@RotuloDe(lc.Tipo)</span>
                                     @if (lc.AssistenteId is { } idAss)
                                     {
-                                        <span class="sm2-tl-assist" title="Assistência">@NomeDe(idAss)</span>
+                                        <span class="sm3-segundo">assist. @NomeDe(idAss)</span>
+                                    }
+                                    else if (EhGol(lc.Tipo))
+                                    {
+                                        <span class="sm3-segundo">@(lc.Tipo == TipoLance.GolContra ? "gol contra · " : "")@($"{it.Casa} × {it.Visitante}")</span>
                                     }
                                 </span>
-                                <small class="sm2-tl-sub">@RotuloDe(lc.Tipo)</small>
-                            </div>
-                            @if (ArquivoIcone(lc.Tipo) is not null)
-                            {
-                                <div class="sm2-tl-ico" aria-hidden="true">
-                                    <img class="sm2-tl-img" src="@CaminhoIcone(lc.Tipo)" alt="" draggable="false" />
-                                </div>
-                            }
-                        </div>
-                    </div>
-                }
-
-                @if (itens.Count == 0)
-                {
-                    <p class="suave sm2-vazio">Nenhum lance ainda. Toque em Vermelho ou Amarelo para registrar gol ou cartão.</p>
-                }
-            </div>
+                            </button>
+                        </li>
+                    }
+                    @if (status == "finalizada")
+                    {
+                        <li class="sm3-ponta"><span>Fim de jogo</span></li>
+                    }
+                </ol>
+            }
             @if (lances.Any(x => x.Reconstruido))
             {
-                <p class="adm-dica">Ao reabrir uma súmula salva, o banco lembra o tempo (1T/2T) de cada lance, mas não a ordem dentro do tempo (ela é aproximada). Lances antigos, gravados sem tempo, aparecem com — no início da linha.</p>
+                <p class="adm-dica">Esta súmula foi salva antes de a linha do tempo existir: a ordem dentro de cada tempo é aproximada e lances antigos sem tempo aparecem sem "1T/2T". Corrija o que precisar; ao salvar, a ordem fica guardada.</p>
+            }
+            @if (lancesIndisponivel)
+            {
+                <p class="adm-dica">A ordem dos lances ainda não é guardada no banco: rode a migração 0004_lances_da_sumula.sql no Supabase.</p>
             }
         </div>
 
@@ -305,13 +340,19 @@
                             <button type="button" class="@TimePelada.Css(lado) @(tempoLance == 2 ? "on" : "")" aria-pressed="@(tempoLance == 2)" @onclick="() => tempoLance = 2">2º tempo</button>
                         </div>
 
+                        <label class="sm3-minuto" for="minuto-lance">
+                            <span class="adm-rotulo">Minuto <small>(opcional)</small></span>
+                            <input id="minuto-lance" type="number" min="0" max="200" inputmode="numeric" placeholder="—"
+                                   value="@minutoLance" @onchange="e => minutoLance = LerMinuto(e)" />
+                        </label>
+
                         <span class="adm-rotulo">O que foi o lance?</span>
                         <div class="sm2-acoes sm2-acoes-grade">
                             @foreach (var ta in AcoesDoLance)
                             {
                                 var tipoAcao = ta;
                                 <button type="button" class="sm2-acao @ClasseAcao(tipoAcao)" @onclick="() => EscolherAcao(tipoAcao)">
-                                    <img class="sm2-acao-img" src="@CaminhoIcone(tipoAcao)" alt="" draggable="false" />
+                                    <IconeLance Chave="@ChaveDe(tipoAcao)" Tamanho="44" />
                                     <span>@RotuloDe(tipoAcao)</span>
                                 </button>
                             }
@@ -401,6 +442,76 @@
             </div>
         }
 
+        @if (comecando)
+        {
+            <div class="previa-fundo" @onclick="() => { if (!cronoOcupado) comecando = false; }">
+                <div class="previa sm3-menu" role="dialog" aria-modal="true" aria-label="Começar o tempo" @onclick:stopPropagation="true">
+                    <div class="previa-topo">
+                        <h3>Começar o @(crono.ProximoNumero)º tempo</h3>
+                        <button type="button" class="adm-icone" disabled="@cronoOcupado" @onclick="() => comecando = false" aria-label="Fechar">✕</button>
+                    </div>
+                    <span class="adm-rotulo" id="rotulo-minutos">Quanto tempo?</span>
+                    <div class="crono-ajuste" role="group" aria-labelledby="rotulo-minutos">
+                        <button type="button" class="crono-ajustar" aria-label="Menos 1 minuto" disabled="@(minutosNovos <= 1)"
+                                @onclick="() => minutosNovos = Math.Max(1, minutosNovos - 1)">−</button>
+                        <span class="crono-valor" aria-live="polite">@minutosNovos min</span>
+                        <button type="button" class="crono-ajustar" aria-label="Mais 1 minuto" disabled="@(minutosNovos >= 120)"
+                                @onclick="() => minutosNovos = Math.Min(120, minutosNovos + 1)">+</button>
+                    </div>
+                    <p class="suave crono-dica">Deixe esta tela aberta para ouvir o apito no fim. Se bloquear o celular, o tempo continua certo, mas o apito só toca quando você voltar.</p>
+                    @if (erroCrono is not null)
+                    {
+                        <p class="erro">@erroCrono</p>
+                    }
+                    <div class="sm2-barra">
+                        <button type="button" class="sm2-sec" disabled="@cronoOcupado" @onclick="() => comecando = false">Voltar</button>
+                        <span class="sm2-barra-gap"></span>
+                        <button type="button" class="sm2-salvar" disabled="@cronoOcupado" @onclick="ComecarAsync">@(cronoOcupado ? "Começando…" : "▶ Começar")</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (menuLance is { } doMenu)
+        {
+            <div class="previa-fundo" @onclick="() => menuLance = null">
+                <div class="previa sm3-menu" role="dialog" aria-modal="true" aria-label="Corrigir ou desfazer" @onclick:stopPropagation="true">
+                    <div class="previa-topo">
+                        <h3>Corrigir ou desfazer</h3>
+                        <button type="button" class="adm-icone" @onclick="() => menuLance = null" aria-label="Fechar">✕</button>
+                    </div>
+                    <p class="sm3-resumo">
+                        <IconeLance Chave="@ChaveDe(doMenu.Tipo)" Tamanho="30" />
+                        <strong>@Resumo(doMenu)</strong>
+                    </p>
+                    <div class="sm2-barra">
+                        <button type="button" class="sm2-sec" @onclick="() => CorrigirDoMenu(doMenu)">Corrigir</button>
+                        <span class="sm2-barra-gap"></span>
+                        <button type="button" class="sm3-perigo" @onclick="() => DesfazerDoMenu(doMenu)">Desfazer</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (desfazendo is { } aDesfazer)
+        {
+            <div class="previa-fundo" @onclick="() => desfazendo = null">
+                <div class="previa sm3-menu" role="dialog" aria-modal="true" aria-label="Desfazer o lance" @onclick:stopPropagation="true">
+                    <div class="previa-topo">
+                        <h3>Desfazer o lance?</h3>
+                        <button type="button" class="adm-icone" @onclick="() => desfazendo = null" aria-label="Fechar">✕</button>
+                    </div>
+                    <p class="sm3-resumo"><strong>@Resumo(aDesfazer)</strong></p>
+                    <p class="suave">Ele sai da súmula e os pontos são recalculados.</p>
+                    <div class="sm2-barra">
+                        <button type="button" class="sm2-sec" @onclick="() => desfazendo = null">Voltar</button>
+                        <span class="sm2-barra-gap"></span>
+                        <button type="button" class="sm3-perigo" @onclick="ConfirmarDesfazer">Sim, desfazer</button>
+                    </div>
+                </div>
+            </div>
+        }
+
         @if (lanceEditando is not null)
         {
             <div class="previa-fundo" @onclick="FecharEdicao">
@@ -454,6 +565,12 @@
                             <button type="button" class="@TimePelada.Css(lanceEditando.Lado) @(editTempo == 0 ? "on" : "")" aria-pressed="@(editTempo == 0)" @onclick="() => editTempo = 0">Sem tempo</button>
                         }
                     </div>
+
+                    <label class="sm3-minuto" for="edit-minuto">
+                        <span class="adm-rotulo">Minuto <small>(opcional)</small></span>
+                        <input id="edit-minuto" type="number" min="0" max="200" inputmode="numeric" placeholder="—"
+                               value="@editMinuto" @onchange="e => editMinuto = LerMinuto(e)" />
+                    </label>
 
                     <div class="sm2-barra">
                         <button type="button" class="sm2-sec" @onclick="FecharEdicao">Cancelar</button>
@@ -668,7 +785,7 @@
     private AtletaResumo? editando;
 
     // ----- Linha do tempo / popup de lance -----
-    private enum TipoLance { Gol, GolContra, Assistencia, ChuteGol, Defesa, PenaltiCometido, PenaltiPerdido, Amarelo, Azul, Vermelho, PasseCerto, FaltaCometida, Desarme }
+    private enum TipoLance { Gol, GolContra, Assistencia, ChuteGol, Defesa, PenaltiCometido, PenaltiPerdido, Amarelo, Azul, Vermelho, PasseCerto, FaltaCometida, Desarme, PasseErrado }
 
     /// <summary>Um lance da linha do tempo. Tempo 0 = sem tempo gravado (o banco só guarda por tempo gols, gols contra e cartões).</summary>
     private class Lance
@@ -678,12 +795,15 @@
         public string Lado { get; set; } = LinhaSumula.Casa;
         public TipoLance Tipo { get; set; }
         public int Tempo { get; set; } = 1;
+        /// <summary>Minuto do lance (opcional). Ordena a linha do tempo dentro do tempo.</summary>
+        public int? Minuto { get; set; }
         public bool Reconstruido { get; set; }
         /// <summary>Só para gol: quem deu a assistência (mostrada junto do gol na linha do tempo).</summary>
         public Guid? AssistenteId { get; set; }
     }
 
-    private record ItemLinha(Lance Ev, int Casa, int Visitante);
+    /// <summary>Um item da linha do tempo: um lance ou, com Ev nulo, a marca do intervalo.</summary>
+    private record ItemLinha(Lance? Ev, int Casa, int Visitante);
 
     private static readonly TipoLance[] ComTempo = { TipoLance.Gol, TipoLance.GolContra, TipoLance.Amarelo, TipoLance.Azul, TipoLance.Vermelho };
 
@@ -693,7 +813,8 @@
         TipoLance.Gol, TipoLance.ChuteGol, TipoLance.Defesa,
         TipoLance.Amarelo, TipoLance.Azul, TipoLance.Vermelho,
         TipoLance.GolContra, TipoLance.PenaltiCometido, TipoLance.PenaltiPerdido,
-        TipoLance.PasseCerto, TipoLance.FaltaCometida, TipoLance.Desarme
+        TipoLance.PasseCerto, TipoLance.PasseErrado, TipoLance.Desarme,
+        TipoLance.FaltaCometida
     };
 
     private static string ClasseAcao(TipoLance t) => t switch
@@ -703,6 +824,7 @@
         TipoLance.PenaltiCometido => "pen-com",
         TipoLance.PenaltiPerdido => "pen-perd",
         TipoLance.PasseCerto => "passe",
+        TipoLance.PasseErrado => "passe-errado",
         TipoLance.FaltaCometida => "falta",
         TipoLance.Desarme => "desarme",
         TipoLance.Gol => "gol",
@@ -713,33 +835,15 @@
         _ => ""
     };
 
-    /// <summary>Arquivo do ícone (wwwroot/img/acoes) de cada lance; nulo = sem ícone (assistência vai junto do gol).</summary>
-    private static string? ArquivoIcone(TipoLance t) => t switch
-    {
-        TipoLance.Gol => "gol.png",
-        TipoLance.GolContra => "gol-contra.png",
-        TipoLance.ChuteGol => "chute-ao-gol.png",
-        TipoLance.Defesa => "defesa.png",
-        TipoLance.PenaltiCometido => "penalti-cometido.png",
-        TipoLance.PenaltiPerdido => "penalti-perdido.png",
-        TipoLance.PasseCerto => "passe-certo.png",
-        TipoLance.FaltaCometida => "falta-cometida.png",
-        TipoLance.Desarme => "desarme.png",
-        TipoLance.Amarelo => "cartao-amarelo.png",
-        TipoLance.Azul => "cartao-azul.png",
-        TipoLance.Vermelho => "cartao-vermelho.png",
-        _ => null
-    };
 
-    private static string CaminhoIcone(TipoLance t) => $"img/acoes/{ArquivoIcone(t)}";
-
-    private static readonly TipoLance[] OutrasAcoes = { TipoLance.Assistencia, TipoLance.ChuteGol, TipoLance.Defesa, TipoLance.PenaltiCometido, TipoLance.PenaltiPerdido, TipoLance.PasseCerto, TipoLance.FaltaCometida, TipoLance.Desarme };
+    private static readonly TipoLance[] OutrasAcoes = { TipoLance.Assistencia, TipoLance.ChuteGol, TipoLance.Defesa, TipoLance.PenaltiCometido, TipoLance.PenaltiPerdido, TipoLance.PasseCerto, TipoLance.PasseErrado, TipoLance.FaltaCometida, TipoLance.Desarme };
 
     private readonly List<Lance> lances = new();
     private bool modalLance, abaLista;
     private Guid? jogadorLance, assistLance;
     private TipoLance? acaoLance;   // ação escolhida antes do jogador: ações primeiro, depois quem fez
     private int tempoLance = 1;
+    private int? minutoLance;
 
     private static bool EhGol(TipoLance t) => t is TipoLance.Gol or TipoLance.GolContra;
     private static bool EhCartao(TipoLance t) => t is TipoLance.Amarelo or TipoLance.Azul or TipoLance.Vermelho;
@@ -779,6 +883,7 @@
         TipoLance.PenaltiCometido => "Pênalti cometido",
         TipoLance.PenaltiPerdido => "Pênalti perdido",
         TipoLance.PasseCerto => "Passe certo",
+        TipoLance.PasseErrado => "Passe errado",
         TipoLance.FaltaCometida => "Falta cometida",
         TipoLance.Desarme => "Desarme",
         TipoLance.Amarelo => "Cartão amarelo",
@@ -794,6 +899,7 @@
         TipoLance.PenaltiCometido => "P.C.",
         TipoLance.PenaltiPerdido => "P.P.",
         TipoLance.PasseCerto => "PAS",
+        TipoLance.PasseErrado => "P.E.",
         TipoLance.FaltaCometida => "FAL",
         TipoLance.Desarme => "DES",
         _ => ""
@@ -825,6 +931,7 @@
         TipoLance.Defesa => l.Defesas,
         TipoLance.PenaltiCometido => l.PenaltisCometidos,
         TipoLance.PasseCerto => l.PassesCertos,
+        TipoLance.PasseErrado => l.PassesErrados,
         TipoLance.FaltaCometida => l.FaltasCometidas,
         TipoLance.Desarme => l.Desarmes,
         _ => l.PenaltisPerdidos
@@ -849,6 +956,7 @@
             case TipoLance.Defesa: l.Defesas = v; break;
             case TipoLance.PenaltiCometido: l.PenaltisCometidos = v; break;
             case TipoLance.PasseCerto: l.PassesCertos = v; break;
+            case TipoLance.PasseErrado: l.PassesErrados = v; break;
             case TipoLance.FaltaCometida: l.FaltasCometidas = v; break;
             case TipoLance.Desarme: l.Desarmes = v; break;
             default: l.PenaltisPerdidos = v; break;
@@ -874,6 +982,8 @@
         (TipoLance.PenaltiPerdido, 2) => l.PenaltisPerdidos2T,
         (TipoLance.PasseCerto, 1) => l.PassesCertos1T,
         (TipoLance.PasseCerto, 2) => l.PassesCertos2T,
+        (TipoLance.PasseErrado, 1) => l.PassesErrados1T,
+        (TipoLance.PasseErrado, 2) => l.PassesErrados2T,
         (TipoLance.FaltaCometida, 1) => l.FaltasCometidas1T,
         (TipoLance.FaltaCometida, 2) => l.FaltasCometidas2T,
         (TipoLance.Desarme, 1) => l.Desarmes1T,
@@ -898,6 +1008,8 @@
             case (TipoLance.PenaltiPerdido, 2): l.PenaltisPerdidos2T = v; break;
             case (TipoLance.PasseCerto, 1): l.PassesCertos1T = v; break;
             case (TipoLance.PasseCerto, 2): l.PassesCertos2T = v; break;
+            case (TipoLance.PasseErrado, 1): l.PassesErrados1T = v; break;
+            case (TipoLance.PasseErrado, 2): l.PassesErrados2T = v; break;
             case (TipoLance.FaltaCometida, 1): l.FaltasCometidas1T = v; break;
             case (TipoLance.FaltaCometida, 2): l.FaltasCometidas2T = v; break;
             case (TipoLance.Desarme, 1): l.Desarmes1T = v; break;
@@ -949,23 +1061,211 @@
         }
     }
 
-    /// <summary>Do lance mais novo para o mais antigo, já com o placar corrido de cada gol.</summary>
+    /// <summary>
+    /// Os lances na ordem do jogo (como no Rivvals): por tempo, depois pelo minuto (quem não tem minuto vai
+    /// para o fim do tempo) e, no empate, na ordem em que foram registrados (OrderBy é estável).
+    /// </summary>
+    private IEnumerable<Lance> Cronologica() =>
+        lances.OrderBy(x => x.Tempo).ThenBy(x => x.Minuto ?? int.MaxValue);
+
+    /// <summary>Do apito inicial ao fim: os lances com o placar corrido e a marca do intervalo entre o 1º e o 2º tempo.</summary>
     private List<ItemLinha> LinhaDoTempo()
     {
-        int c = 0, v = 0;
-        var cronologica = new List<ItemLinha>();
-        foreach (var lc in lances.OrderBy(x => x.Tempo))   // OrderBy é estável: mantém a ordem de registro dentro do tempo
+        int c = 0, v = 0, tempoAnterior = -1;
+        var itens = new List<ItemLinha>();
+        foreach (var lc in Cronologica())
         {
+            if (tempoAnterior == 1 && lc.Tempo == 2) itens.Add(new ItemLinha(null, c, v));
+            tempoAnterior = lc.Tempo;
             if (lc.Tipo == TipoLance.Gol) { if (lc.Lado == LinhaSumula.Casa) c++; else v++; }
             else if (lc.Tipo == TipoLance.GolContra) { if (lc.Lado == LinhaSumula.Casa) v++; else c++; }
-            cronologica.Add(new ItemLinha(lc, c, v));
+            itens.Add(new ItemLinha(lc, c, v));
         }
-        return Enumerable.Reverse(cronologica).ToList();
+        return itens;
     }
+
+    /// <summary>Em cima do placar: "Fim de jogo", ou onde o último lance parou ("2º tempo · 38'").</summary>
+    private string SituacaoDoJogo()
+    {
+        if (status == "cancelada") return "Cancelada";
+        if (status == "finalizada") return "Fim de jogo";
+        if (crono.Aberto is { } correndo) return Cronometro.Pausado(correndo) ? $"{correndo.Numero}º tempo · pausado" : $"{correndo.Numero}º tempo";
+        if (crono.Ultimo is { Numero: 1, EncerradoEm: not null }) return "Intervalo";
+        var ultimo = Cronologica().LastOrDefault(x => x.Tempo > 0);
+        if (ultimo is null) return lances.Count > 0 || status == "em_andamento" ? "Em andamento" : "";
+        return ultimo.Minuto is { } m ? $"{ultimo.Tempo}º tempo · {m}'" : $"{ultimo.Tempo}º tempo";
+    }
+
+    /// <summary>"Gol · Fulano · 1T 12' (assist. Beltrano)": para o menu e o leitor de tela.</summary>
+    private string Resumo(Lance lc)
+    {
+        var quando = string.Join(" ", new[] { lc.Tempo > 0 ? $"{lc.Tempo}T" : "", lc.Minuto is { } m ? $"{m}'" : "" }.Where(x => x.Length > 0));
+        var txt = $"{RotuloDe(lc.Tipo)} · {NomeDe(lc.AtletaId)}";
+        if (quando.Length > 0) txt += $" · {quando}";
+        if (lc.AssistenteId is { } a) txt += $" (assist. {NomeDe(a)})";
+        return txt;
+    }
+
+    /// <summary>A chave do lance no banco (sumula_lances.tipo), a mesma das Estatísticas.</summary>
+    private static string ChaveDe(TipoLance t) => t switch
+    {
+        TipoLance.Gol => LancesSumula.Gol,
+        TipoLance.GolContra => LancesSumula.GolContra,
+        TipoLance.Assistencia => LancesSumula.Assistencia,
+        TipoLance.ChuteGol => LancesSumula.ChuteGol,
+        TipoLance.Defesa => LancesSumula.Defesa,
+        TipoLance.PenaltiCometido => LancesSumula.PenaltiCometido,
+        TipoLance.PenaltiPerdido => LancesSumula.PenaltiPerdido,
+        TipoLance.Amarelo => LancesSumula.Amarelo,
+        TipoLance.Azul => LancesSumula.Azul,
+        TipoLance.Vermelho => LancesSumula.Vermelho,
+        TipoLance.PasseCerto => LancesSumula.PasseCerto,
+        TipoLance.PasseErrado => LancesSumula.PasseErrado,
+        TipoLance.FaltaCometida => LancesSumula.FaltaCometida,
+        _ => LancesSumula.Desarme
+    };
+
+    private static TipoLance? TipoDaChave(string chave)
+    {
+        foreach (var t in Enum.GetValues<TipoLance>())
+            if (ChaveDe(t) == chave) return t;
+        return null;
+    }
+
+    /// <summary>
+    /// Os lances guardados (migração 0004) viram a linha do tempo, mas só se baterem com os totais da súmula
+    /// (atleta, lance e tempo). Se não baterem (súmula mexida por fora), devolve null e a linha é montada pelos totais.
+    /// </summary>
+    private List<Lance>? MontarDosSalvos(List<LanceSalvo> salvos)
+    {
+        var lista = new List<Lance>();
+        foreach (var s in salvos)
+        {
+            if (TipoDaChave(s.Tipo) is not { } tipo) return null;
+            if (linhas.FirstOrDefault(x => x.AtletaId == s.AtletaId) is not { } l) return null;
+            Guid? ass = tipo == TipoLance.Gol && s.AssistenteId is { } a && linhas.Any(x => x.AtletaId == a) ? a : null;
+            lista.Add(new Lance { AtletaId = l.AtletaId, Lado = l.Lado, Tipo = tipo, Tempo = s.Tempo, Minuto = s.Minuto, AssistenteId = ass });
+        }
+
+        var contagem = new Dictionary<(Guid, TipoLance, int), int>();
+        void Somar(Guid id, TipoLance t, int tempo) => contagem[(id, t, tempo)] = contagem.GetValueOrDefault((id, t, tempo)) + 1;
+        foreach (var lc in lista)
+        {
+            Somar(lc.AtletaId, lc.Tipo, lc.Tempo);
+            if (lc.AssistenteId is { } a) Somar(a, TipoLance.Assistencia, lc.Tempo);
+        }
+        foreach (var l in linhas)
+            foreach (var t in Enum.GetValues<TipoLance>())
+                foreach (var tempo in new[] { 0, 1, 2 })
+                    if (QtdNoTempo(l, t, tempo) != contagem.GetValueOrDefault((l.AtletaId, t, tempo)))
+                        return null;
+        return lista;
+    }
+
+    // Menu de um lance (tocar no lance) e a confirmação de desfazer
+    private Lance? menuLance, desfazendo;
+
+    private void CorrigirDoMenu(Lance lc) { menuLance = null; AbrirEdicao(lc); }
+    private void DesfazerDoMenu(Lance lc) { menuLance = null; desfazendo = lc; }
+    private async Task ConfirmarDesfazer()
+    {
+        if (desfazendo is not { } lc) return;
+        desfazendo = null;
+        await DesfazerLance(lc);
+    }
+
+    // ----- Cronômetro (migração 0005) -----
+    private EstadoCronometro crono = EstadoCronometro.Vazio;
+    private bool cronoIndisponivel, cronoOcupado, comecando;
+    private int minutosNovos = 20;
+    private string? erroCrono;
+    private const string ChaveMinutos = "sumula-cronometro-minutos";
+
+    // Começou sem querer: aberto e ainda sem lance naquele tempo
+    private bool PodeApagar(PeriodoCronometro p) => p.EncerradoEm is null && !lances.Any(x => x.Tempo == p.Numero);
+
+    private async Task AbrirComecar()
+    {
+        erroCrono = null;
+        // O tempo do 1º tempo neste jogo; senão o que este aparelho usou da última vez; senão 20 min
+        if (crono.Ultimo is { } ultimo) minutosNovos = Math.Max(1, ultimo.DuracaoSegundos / 60);
+        else
+        {
+            minutosNovos = 20;
+            try
+            {
+                var guardado = await JS.InvokeAsync<string?>("localStorage.getItem", ChaveMinutos);
+                if (int.TryParse(guardado, out var m) && m is >= 1 and <= 120) minutosNovos = m;
+            }
+            catch (JSException) { }
+        }
+        comecando = true;
+    }
+
+    private async Task ComecarAsync()
+    {
+        cronoOcupado = true;
+        erroCrono = null;
+        try
+        {
+            // O toque destrava o som (iPhone): o apito do fim pode tocar sozinho
+            try
+            {
+                await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/cronometro.js");
+                await modulo.InvokeVoidAsync("destravar");
+            }
+            catch (JSException) { }
+
+            crono = await Servico.IniciarPeriodoAsync(partida!.Id, minutosNovos * 60);
+            comecando = false;
+            try { await JS.InvokeVoidAsync("localStorage.setItem", ChaveMinutos, minutosNovos.ToString()); } catch (JSException) { }
+
+            // Começou o jogo: sugere "Em andamento" (só vale ao salvar), como ao registrar um lance
+            if (status == "agendada") { status = "em_andamento"; statusMudou = true; }
+        }
+        catch (ErroAdminException ex)
+        {
+            erroCrono = ex.Message;
+            await RecarregarCronometro();   // outro aparelho já começou: mostra o dele
+        }
+        finally { cronoOcupado = false; }
+    }
+
+    private async Task MexerAsync(Guid periodoId, string acao)
+    {
+        cronoOcupado = true;
+        erroCrono = null;
+        try { crono = await Servico.MexerNoPeriodoAsync(periodoId, acao); }
+        catch (ErroAdminException ex)
+        {
+            erroCrono = ex.Message;
+            await RecarregarCronometro();
+        }
+        finally { cronoOcupado = false; }
+    }
+
+    private async Task RecarregarCronometro()
+    {
+        try { crono = await Servico.ObterCronometroAsync(partida!.Id); }
+        catch (ErroAdminException) { }
+    }
+
+    // A linha do tempo guardada no banco (0004). Indisponível = a migração ainda não rodou.
+    private bool lancesIndisponivel;
+
+    private static int? LerMinuto(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), out var m) && m is >= 0 and <= 200 ? m : null;
 
     private void AbrirLance(string ld)
     {
         lado = ld;
+        minutoLance = null;
+        // Cronômetro correndo: o tempo e o minuto do lance já vêm preenchidos
+        if (crono.Aberto is { } correndo)
+        {
+            tempoLance = correndo.Numero;
+            minutoLance = Cronometro.MinutoDoLance(correndo, crono.Agora);
+        }
         modalLance = true;
         abaLista = false;
         acaoLance = null;
@@ -1067,7 +1367,7 @@
             }
         }
 
-        lances.Add(new Lance { AtletaId = l.AtletaId, Lado = l.Lado, Tipo = tipo, Tempo = tempoLance, AssistenteId = ass?.AtletaId });
+        lances.Add(new Lance { AtletaId = l.AtletaId, Lado = l.Lado, Tipo = tipo, Tempo = tempoLance, Minuto = minutoLance, AssistenteId = ass?.AtletaId });
 
         // Começou a registrar lance numa partida agendada: sugere "Em andamento" (só vale ao salvar)
         if (status == "agendada") { status = "em_andamento"; statusMudou = true; }
@@ -1082,6 +1382,7 @@
     private Guid editAtleta;
     private TipoLance editTipo;
     private int editTempo = 1;
+    private int? editMinuto;
     private Guid? editAssist;
 
     private void AbrirEdicao(Lance lc)
@@ -1090,6 +1391,7 @@
         editAtleta = lc.AtletaId;
         editTipo = lc.Tipo;
         editTempo = lc.Tempo;
+        editMinuto = lc.Minuto;
         editAssist = lc.AssistenteId;
     }
 
@@ -1112,7 +1414,19 @@
         // Gol e cartão sempre têm tempo; os demais lances podem ficar "sem tempo"
         var tempoNovo = ComTempo.Contains(editTipo) && editTempo == 0 ? 1 : editTempo;
         if (antiga == nova && lc.Tipo == editTipo && lc.Tempo == tempoNovo && assAntiga?.AtletaId == assNova?.AtletaId)
-        { lanceEditando = null; return; }
+        {
+            // só o minuto mudou: não mexe nos totais
+            if (lc.Minuto != editMinuto)
+            {
+                lc.Minuto = editMinuto;
+                lc.Reconstruido = false;
+                lanceEditando = null;
+                Marcar();
+                await AutoSalvar();
+            }
+            lanceEditando = null;
+            return;
+        }
 
         var tirou = AplicarLance(lc.Tipo, antiga, lc.Tempo, assAntiga, -1);
         if (!AplicarLance(editTipo, nova, tempoNovo, assNova, +1))
@@ -1127,6 +1441,7 @@
         lc.Lado = nova.Lado;
         lc.Tipo = editTipo;
         lc.Tempo = tempoNovo;
+        lc.Minuto = editMinuto;
         lc.AssistenteId = assNova?.AtletaId;
         lc.Reconstruido = false;
         lanceEditando = null;
@@ -1270,8 +1585,14 @@
 
     private async Task AoTrocarPartida(ChangeEventArgs e)
     {
-        if (!Guid.TryParse(e.Value?.ToString(), out var id)) return;
-        partida = partidas.First(p => p.Id == id);
+        if (Guid.TryParse(e.Value?.ToString(), out var id)) await TrocarPartida(id);
+    }
+
+    private async Task TrocarPartida(Guid id)
+    {
+        if (sujo || partidas.FirstOrDefault(p => p.Id == id) is not { } nova) return;
+        partida = nova;
+        Nav.NavigateTo($"admin/sumula?partida={id}", replace: true);
         await Carregar();
     }
 
@@ -1284,6 +1605,24 @@
             var tecnicos = atletas.Where(EhTecnico).Select(a => a.Id).ToHashSet();
             linhas.RemoveAll(l => tecnicos.Contains(l.AtletaId));   // técnico não entra na súmula
             ReconstruirLances();
+            lancesIndisponivel = false;
+            try
+            {
+                var salvos = await Servico.ObterLancesAsync(partida.Id);
+                if (salvos.Count > 0 && MontarDosSalvos(salvos) is { } montados)
+                {
+                    lances.Clear();
+                    lances.AddRange(montados);
+                }
+            }
+            catch (ErroAdminException) { lancesIndisponivel = true; }   // migração 0004
+            erroCrono = null;
+            try
+            {
+                crono = await Servico.ObterCronometroAsync(partida.Id);
+                cronoIndisponivel = false;
+            }
+            catch (ErroAdminException) { crono = EstadoCronometro.Vazio; cronoIndisponivel = true; }   // migração 0005 ainda não rodou: sem cronômetro ainda não rodou: fica a linha montada pelos totais
             try { chegada = await Servico.ObterChegadaAsync(partida.Id); }
             catch (Exception)
             {
@@ -1586,6 +1925,22 @@
             if (statusMudou) partida.Status = status;
             sujo = statusMudou = false;
             aviso = refinalizar ? "Súmula salva. A partida foi reaberta e finalizada de novo." : "Súmula salva.";
+
+            // A linha do tempo (0004): a ordem e o minuto de cada lance. Os totais acima continuam valendo para os pontos.
+            if (!lancesIndisponivel)
+            {
+                try
+                {
+                    await Servico.SalvarLancesAsync(partida.Id, Cronologica().Select(lc =>
+                        new LanceSalvo(lc.AtletaId, "", lc.Lado, ChaveDe(lc.Tipo), lc.Tempo, lc.Minuto, lc.AssistenteId, null)));
+                    foreach (var lc in lances) lc.Reconstruido = false;
+                }
+                catch (ErroAdminException ex)
+                {
+                    aviso = null;
+                    erro = "Súmula salva, mas a ordem dos lances não: " + ex.Message;
+                }
+            }
 
             if (camisasPendentes)
             {

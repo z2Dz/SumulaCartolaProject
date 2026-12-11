@@ -1,0 +1,376 @@
+﻿@using System.Globalization
+@inject ServicoTemporada Temporada
+
+@*
+    A FICHA de um atleta: a mesma na aba Gols (aberta embaixo da linha da tabela) e no Perfil (aba Eu).
+      - em cima, os números da TEMPORADA (os mesmos da tabela: totais digitados + jogos lançados + súmulas):
+        jogos e gols fixos e os destaques em que ele está mais bem colocado na pelada (assistências, média,
+        artilharia; no Geral e nos anos antigos, melhor ano e gols por temporada);
+      - a história: total desde o primeiro ano e a posição entre os artilheiros;
+      - o bloco "Lance a lance" (pede login): os jogos marcados lance a lance na súmula do app. Os destaques que só
+        eles têm (passes, desarmes, defesas...), o radar e os lances. Vitórias e placar ficam em cima (papel + app);
+      - por último, os gols ANO A ANO (tocar num ano troca o ano da página, se a página deixar).
+*@
+
+@{
+    var f = Dados;
+    var atleta = f.AtletaId is Guid id ? Tela?.Atletas.FirstOrDefault(a => a.AtletaId == id) : null;
+    var hist = JogadoresHist.FirstOrDefault(j => j.JogadorId == f.JogadorId);
+    var anos = AnoAAno(f.JogadorId);
+    var maior = anos.Count == 0 ? 1 : Math.Max(1, anos.Max(x => x.Gols));
+    var temporadas = anos.Count(x => x.Gols > 0);
+    var r = f.Resumo;
+    var res = MeuResultado;
+}
+
+<div class="ficha ficha-historica @(MostrarCabeca ? "" : "sem-cabeca")" @onclick:stopPropagation="true">
+    @if (MostrarCabeca)
+    {
+        <div class="ficha-cabeca">
+            <FotoJogador Nome="@f.Nome" FotoUrl="@atleta?.FotoUrl" Posicoes="@(atleta?.Posicoes ?? new())" Tamanho="64" Ampliavel="@(atleta?.FotoUrl is not null)" />
+            <div class="ficha-quem">
+                <strong class="ficha-nome">@f.Nome</strong>
+                <div class="ficha-etiquetas">
+                    @foreach (var p in atleta?.Posicoes ?? new())
+                    {
+                        <span class="ficha-etiqueta">@p</span>
+                    }
+                    @if (atleta is not null && Tela is not null && AtributosDoAtleta.Geral(AtributosDoAtleta.Do(Tela, atleta)) is { } geral)
+                    {
+                        <span class="ficha-etiqueta geral" title="Média das notas do radar">Nota @geral</span>
+                    }
+                    @if (!f.Ativo)
+                    {
+                        <span class="ficha-etiqueta parou">Não joga mais</span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (r is not null)
+    {
+        <p class="ficha-linha">
+            <span class="t-v">@r.JogosVermelho no Vermelho</span> · <span class="t-a">@r.JogosAmarelo no Amarelo</span>
+            @if (r.Amarelos + r.Azuis + r.Vermelhos > 0)
+            {
+                <text> · @r.Amarelos amarelo@(r.Amarelos == 1 ? "" : "s")@(r.Azuis > 0 ? $" · {r.Azuis} azu{(r.Azuis == 1 ? "l" : "is")}" : "")@(r.Vermelhos > 0 ? $" · {r.Vermelhos} vermelho{(r.Vermelhos == 1 ? "" : "s")}" : "")</text>
+            }
+            @if (r.GolsContra > 0) { <text> · @r.GolsContra gol@(r.GolsContra == 1 ? "" : "s") contra</text> }
+        </p>
+    }
+    @if (res is { Jogos: > 0 })
+    {
+        <p class="ficha-linha ficha-ved" title="Nos @res.Jogos jogos com placar na temporada (papel + app)">
+            <span class="bom">@res.Vitorias V</span> · @res.Empates E · <span class="ruim">@res.Derrotas D</span>
+            <span class="suave">· em @res.Jogos jogo@(res.Jogos == 1 ? "" : "s") com placar · aproveitamento @res.Aproveitamento%</span>
+        </p>
+    }
+
+    @* Fixos: jogos e gols. Os outros: onde ele está mais bem colocado na pelada (só números da Temporada e do histórico). *@
+    <dl class="ficha-numeros ficha-destaques">
+        @if (r is not null)
+        {
+            <div><dt>Jogos</dt><dd>@r.Jogos</dd></div>
+        }
+        else
+        {
+            <div><dt>Temporadas</dt><dd>@temporadas</dd></div>
+        }
+        <div><dt>@(Ano == 0 ? "Gols" : $"Gols em {Ano}")</dt><dd>@f.Gols</dd></div>
+        @foreach (var d in DestaquesDaTemporada(f, anos))
+        {
+            @Quadrado(d)
+        }
+    </dl>
+
+    @if (LinkPerfil)
+    {
+        <a class="pf-link ficha-meu-perfil" href="perfil">Este é você · ver no meu perfil ›</a>
+    }
+
+    @if (hist is not null && (hist.Total ?? 0) > 0)
+    {
+        <p class="ficha-historia">
+            <IconeUi Nome="tendencia" Tamanho="16" />
+            Na história: @hist.Total gols@(anos.Count > 0 ? $" desde {anos[^1].Ano}" : "") · @(PosicaoHistorica(hist))º artilheiro
+        </p>
+    }
+
+    @* O que só existe nos jogos lançados lance a lance na súmula do app *@
+    @if (!Logado)
+    {
+        <p class="ficha-sumula-entrar"><a href="login">Entre</a> para ver o radar e os lances (passes, desarmes, defesas...) dos jogos marcados lance a lance.</p>
+    }
+    else if (atleta is not null && atleta.Jogos > 0)
+    {
+        var lances = LancesDaFicha(atleta);
+        var destaques = DestaquesDaSumula(atleta);
+        <div class="ficha-sumula">
+            <div class="ficha-sumula-cab">
+                <span class="ficha-sumula-tag">Lance a lance · @atleta.Jogos jogo@(atleta.Jogos == 1 ? "" : "s")@(Ano == 0 ? "" : $" em {Ano}")</span>
+                <button type="button" class="ficha-ajuda @(notaAberta ? "on" : "")" aria-expanded="@notaAberta"
+                        title="O que entra aqui?" aria-label="O que entra aqui?" @onclick="() => notaAberta = !notaAberta">?</button>
+                @* Os números dele nas súmulas, numa imagem para o WhatsApp (Services/CartoesDoApp, do Rivvals) *@
+                <BotaoCompartilhar Montar="() => CartaoDosNumeros(atleta)"
+                                   Texto="Compartilhar" Compacto="true" Classe="ficha-compartilhar" />
+            </div>
+            @if (notaAberta)
+            {
+            <p class="ficha-sumula-nota">Passes, desarmes, defesas e o radar só existem nos jogos marcados lance a lance na súmula do app. As súmulas de papel guardam gols, assistências e cartões, que já estão nos números de cima.</p>
+            }
+
+            @if (destaques.Count > 0)
+            {
+                <dl class="ficha-numeros ficha-destaques ficha-destaques-sumula">
+                    @foreach (var d in destaques)
+                    {
+                        @Quadrado(d)
+                    }
+                </dl>
+            }
+
+            <RadarComComparacao Tela="Tela" Atleta="atleta" />
+
+            <div class="ficha-lances">
+                <p class="ficha-subtitulo">
+                    Lances
+                    <small>▲ último jogo acima da média dele · ▼ abaixo</small>
+                </p>
+                @if (lances.Count == 0)
+                {
+                    <p class="suave">Nenhum lance dele na súmula ainda.</p>
+                }
+                else
+                {
+                    <div class="ficha-lances-cab" aria-hidden="true">
+                        <span>Lance</span><span>Total</span><span></span><span>Último jogo × média</span><span>Por jogo</span>
+                    </div>
+                    <ul>
+                        @foreach (var l in lances)
+                        {
+                            <li class="@l.Classe" style="--barra: @Pct(l.Barra); --tracinho: @Pct(l.Tracinho)">
+                                <span class="lance-nome"><IconeLance Chave="@l.Chave" Tamanho="20" /> @l.Nome</span>
+                                <span class="lance-total">@l.Total</span>
+                                <span class="lance-seta" title="No último jogo: @l.NoUltimo">@l.Seta</span>
+                                <span class="lance-barra" aria-hidden="true"><span></span><i></i></span>
+                                <span class="lance-media">@TextoMedia(l.Media)</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    }
+
+    @if (anos.Count > 0)
+    {
+        <div class="ficha-anos">
+            <p class="ficha-subtitulo">Gols ano a ano @if (OnTrocarAno.HasDelegate) { <small>toque num ano para ver a tabela dele</small> }</p>
+            <ul>
+                @foreach (var (esteAno, golsDoAno) in anos)
+                {
+                    var a = esteAno;
+                    <li class="@(a == Ano ? "on" : "")">
+                        @if (OnTrocarAno.HasDelegate)
+                        {
+                            <button type="button" @onclick="() => OnTrocarAno.InvokeAsync(a)" aria-label="@a: @golsDoAno gols">
+                                <span class="ano">@a</span>
+                                <span class="barra"><span style="width: @Pct((double)golsDoAno / maior)"></span></span>
+                                <span class="gols">@golsDoAno</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <span class="ficha-ano-linha" aria-label="@a: @golsDoAno gols">
+                                <span class="ano">@a</span>
+                                <span class="barra"><span style="width: @Pct((double)golsDoAno / maior)"></span></span>
+                                <span class="gols">@golsDoAno</span>
+                            </span>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (Ano == 0 && (hist?.GolsOutros ?? 0) > 0)
+            {
+                <p class="hist-nota">Mais @hist!.GolsOutros gols sem ano definido na planilha.</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>O jogador: os números da linha dele na tabela (gols do ano, posição, resumo da temporada).</summary>
+    [Parameter, EditorRequired] public ArtilhariaHistorica.FichaHistorica Dados { get; set; } = default!;
+    /// <summary>As estatísticas das súmulas do app (null sem login).</summary>
+    [Parameter] public TelaEstatisticas? Tela { get; set; }
+    [Parameter] public List<HistoricoArtilheiro> JogadoresHist { get; set; } = new();
+    [Parameter] public List<HistoricoGol> GolsHist { get; set; } = new();
+    /// <summary>O ano dos números; 0 = Geral (toda a história).</summary>
+    [Parameter] public int Ano { get; set; }
+    [Parameter] public bool Logado { get; set; }
+    /// <summary>Tocar num ano da lista "ano a ano". Sem isto, a lista é só para ver.</summary>
+    [Parameter] public EventCallback<int> OnTrocarAno { get; set; }
+    /// <summary>Foto, nome e posições no topo (o Perfil já mostra os dele em cima e esconde).</summary>
+    private Task<CartaoCompartilhado?> CartaoDosNumeros(AtletaEstatistica? atleta) =>
+        Task.FromResult(atleta is null ? null : CartoesDoApp.DoAtleta(atleta, Ano == 0 ? "todos os anos" : Ano.ToString()));
+
+    [Parameter] public bool MostrarCabeca { get; set; } = true;
+    /// <summary>Mostra o atalho "ver no meu perfil" (na aba Gols, na ficha da própria pessoa).</summary>
+    [Parameter] public bool LinkPerfil { get; set; }
+
+    private static readonly CultureInfo PtBr = new("pt-BR");
+
+    private bool notaAberta;   // a explicação do bloco "Lance a lance" (botão "?")
+
+    // Aproveitamento só entra na disputa com jogos suficientes (senão 1 jogo e 1 vitória vira "100%, 1º da pelada")
+    private const int MinJogosAproveit = 10;
+
+    // Vitórias, empates e derrotas de todos no ano (papel + app; migração 0009). Vazio no Geral.
+    private List<ResultadoTemporada> resultados = new();
+    private int anoDosResultados = -1;
+
+    private ResultadoTemporada? MeuResultado => Dados.AtletaId is Guid id ? resultados.FirstOrDefault(x => x.AtletaId == id) : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Ano == anoDosResultados) return;
+        anoDosResultados = Ano;
+        resultados = Ano == 0 ? new() : await Temporada.ResultadosAsync(Ano);
+    }
+
+    private sealed record Destaque(string Rotulo, string Valor, int Posicao, int Ordem);
+
+    private RenderFragment Quadrado(Destaque d) => __builder =>
+    {
+        <div class="@(d.Posicao <= 3 ? "pod" + d.Posicao : "")" title="@(d.Posicao)º da pelada em @d.Rotulo.ToLowerInvariant()">
+            <dt>@d.Rotulo</dt>
+            <dd>@d.Valor</dd>
+            <small>@(d.Posicao)º da pelada</small>
+        </div>
+    };
+
+    /// <summary>Os gols de cada ano, do último ao primeiro em que ele marcou (os anos sem gol no meio aparecem com 0).</summary>
+    private List<(int Ano, int Gols)> AnoAAno(long jogadorId)
+    {
+        var porAno = GolsHist.Where(g => g.JogadorId == jogadorId && g.Ano.HasValue)
+            .GroupBy(g => g.Ano!.Value).ToDictionary(g => g.Key, g => g.Sum(x => x.Gols));
+        var comGol = porAno.Where(x => x.Value > 0).Select(x => x.Key).ToList();
+        if (comGol.Count == 0) return new();
+        var lista = new List<(int, int)>();
+        for (var a = comGol.Max(); a >= comGol.Min(); a--) lista.Add((a, porAno.GetValueOrDefault(a)));
+        return lista;
+    }
+
+    private int PosicaoHistorica(HistoricoArtilheiro j) => 1 + JogadoresHist.Count(x => (x.Total ?? 0) > (j.Total ?? 0));
+
+    private static int Posicao<T>(IEnumerable<T> todos, Func<T, double> valor, double meu) => 1 + todos.Count(x => valor(x) > meu + 1e-9);
+
+    private static List<Destaque> Melhores(List<Destaque> lista, int quantos) =>
+        lista.OrderBy(d => d.Posicao).ThenBy(d => d.Ordem).Take(quantos).ToList();
+
+    /// <summary>
+    /// Os destaques de cima (até três): só números da Temporada e do histórico, para combinar com "Jogos" e "Gols".
+    /// No ano atual: artilharia, assistências e média de gols. No Geral e nos anos antigos: artilharia, melhor ano e
+    /// gols por temporada.
+    /// </summary>
+    private List<Destaque> DestaquesDaTemporada(ArtilhariaHistorica.FichaHistorica f, List<(int Ano, int Gols)> anos)
+    {
+        var lista = new List<Destaque>();
+        void Add(string rotulo, string texto, int posicao) => lista.Add(new(rotulo, texto, posicao, lista.Count));
+
+        if (f.Gols > 0) Add("Artilharia", $"{f.Posicao}º", f.Posicao);
+
+        // Vitórias e aproveitamento: todos os jogos com placar do ano (papel + app), não só os da súmula
+        if (MeuResultado is { Jogos: > 0 } res)
+        {
+            if (res.Vitorias > 0) Add("Vitórias", res.Vitorias.ToString(), Posicao(resultados, x => x.Vitorias, res.Vitorias));
+            if (res.Jogos >= MinJogosAproveit)
+                Add("Aproveit.", $"{res.Aproveitamento}%", Posicao(resultados.Where(x => x.Jogos >= MinJogosAproveit), x => x.Aproveitamento, res.Aproveitamento));
+        }
+
+        if (f.Resumo is { } r)
+        {
+            if (r.Assistencias > 0) Add("Assistências", r.Assistencias.ToString(), Posicao(f.Resumos, x => x.Assistencias, r.Assistencias));
+            if (r.Jogos >= 5 && r.Gols > 0)
+            {
+                double Media(ResumoTemporada x) => x.Jogos >= 5 ? (double)x.Gols / x.Jogos : 0;
+                Add("Média de gols", Media(r).ToString("0.0", PtBr), Posicao(f.Resumos, Media, Media(r)));
+            }
+        }
+        else if (anos.Count > 0)
+        {
+            var porJogador = GolsHist.Where(g => g.Ano.HasValue).GroupBy(g => g.JogadorId)
+                .Select(g => (Melhor: g.GroupBy(x => x.Ano).Max(x => x.Sum(y => y.Gols)),
+                              Temporadas: g.GroupBy(x => x.Ano).Count(x => x.Sum(y => y.Gols) > 0),
+                              Total: g.Sum(x => x.Gols)))
+                .ToList();
+            var melhor = anos.OrderByDescending(x => x.Gols).ThenByDescending(x => x.Ano).First();
+            if (melhor.Gols > 0) Add($"Melhor ano ({melhor.Ano})", melhor.Gols.ToString(), Posicao(porJogador, x => x.Melhor, melhor.Gols));
+            var temporadas = anos.Count(x => x.Gols > 0);
+            if (temporadas >= 2)
+            {
+                double PorTemp((int Melhor, int Temporadas, int Total) x) => x.Temporadas >= 2 ? (double)x.Total / x.Temporadas : 0;
+                var meu = (double)anos.Sum(x => x.Gols) / temporadas;
+                Add("Por temporada", meu.ToString("0.0", PtBr), Posicao(porJogador, PorTemp, meu));
+            }
+        }
+        return Melhores(lista, 3);
+    }
+
+    /// <summary>Os destaques que só a súmula do app tem (cada lance bom e cada nota do radar), os três melhores.</summary>
+    private List<Destaque> DestaquesDaSumula(AtletaEstatistica atleta)
+    {
+        var lista = new List<Destaque>();
+        if (Tela is null) return lista;
+        void Add(string rotulo, string texto, int posicao) => lista.Add(new(rotulo, texto, posicao, lista.Count));
+        var todos = Tela.Atletas;
+
+        foreach (var t in LancesSumula.Todos.Where(t => !t.Ruim && t.Chave is not LancesSumula.Gol and not LancesSumula.Assistencia))
+        {
+            var meu = atleta.Lance(t.Chave);
+            if (meu > 0) Add(t.Nome, meu.ToString(), Posicao(todos, x => x.Lance(t.Chave), meu));
+        }
+
+        // As notas do radar também disputam (cada atributo, contra a nota de todos nesse mesmo atributo),
+        // para o bloco ter três quadrados mesmo quando ele fez só um ou dois tipos de lance bom.
+        var minhas = AtributosDoAtleta.Do(Tela, atleta);
+        var deTodos = todos.Select(x => AtributosDoAtleta.Do(Tela, x)).ToList();
+        for (var i = 0; i < AtributosDoAtleta.Lista.Count && i < minhas.Length; i++)
+        {
+            if (minhas[i] is not { } nota) continue;
+            var k = i;
+            Add(AtributosDoAtleta.Lista[k].Nome, nota.ToString(),
+                Posicao(deTodos, x => k < x.Length ? x[k] ?? 0 : 0, nota));
+        }
+        return Melhores(lista, 3);
+    }
+
+    // ----- Lances -----
+    private sealed record LanceDaFicha(string Nome, string Chave, int Total, int NoUltimo, double Media, string Seta, string Classe, double Barra, double Tracinho);
+
+    /// <summary>
+    /// Só os lances que ele fez ao menos uma vez, do maior para o menor. A seta compara o último jogo com a média dele.
+    /// Em lance ruim (falta, cartão...) fazer menos é melhor: a cor da seta inverte.
+    /// </summary>
+    private static List<LanceDaFicha> LancesDaFicha(AtletaEstatistica a) => LancesSumula.Todos
+        .Where(t => a.Lance(t.Chave) > 0)
+        .Select(t =>
+        {
+            var total = a.Lance(t.Chave);
+            var ultimo = a.Ultimo.GetValueOrDefault(t.Chave);
+            var media = (double)total / Math.Max(a.Jogos, 1);
+            var dif = ultimo - media;
+            var seta = Math.Abs(dif) < 0.01 ? "=" : dif > 0 ? "▲" : "▼";
+            var bom = Math.Abs(dif) < 0.01 ? "igual" : (dif > 0) != t.Ruim ? "melhor" : "pior";
+            var escala = Math.Max(Math.Max(ultimo, media), 1) * 1.15;
+            return new LanceDaFicha(t.Nome, t.Chave, total, ultimo, media, seta, bom, ultimo / escala, media / escala);
+        })
+        .OrderBy(l => LancesSumula.Todos.First(t => t.Nome == l.Nome).Ruim)
+        .ThenByDescending(l => l.Total)
+        .ToList();
+
+    private static string Pct(double fracao) => (Math.Clamp(fracao, 0, 1) * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    private static string TextoMedia(double m) => m.ToString(m >= 10 ? "0.0" : "0.00", PtBr);
+}

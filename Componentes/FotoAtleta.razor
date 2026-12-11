@@ -4,7 +4,11 @@
 @* Miniatura redonda do atleta (listas): foto com aro branco, igual à do campo, ou a silhueta da posição.
    Segurar a foto (mouse ou toque) abre o zoom, que fica na tela até o usuário fechar (ver ZoomFotoHost).
    Vale em todas as listas que usam este componente. *@
-@if (!string.IsNullOrWhiteSpace(Atleta.FotoUrl))
+@if (Silhuetas.EhSilhueta(Atleta.FotoUrl))
+{
+    <SilhuetaEscolhida Url="@Atleta.FotoUrl" Classe="foto-redonda" Estilo="@($"--d:{Diametro}px")" />
+}
+else if (!string.IsNullOrWhiteSpace(Atleta.FotoUrl))
 {
     <img class="foto-redonda" style="--d:@(Diametro)px;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none" src="@Atleta.FotoUrl" alt="" aria-hidden="true" draggable="false"
          @onpointerdown="Segurar" @onpointerup="Soltar" @onpointerleave="Soltar" @onpointercancel="Soltar"
@@ -36,7 +40,7 @@ else
 
     private async Task Segurar(PointerEventArgs e)
     {
-        if (e.Button != 0 || string.IsNullOrWhiteSpace(Atleta.FotoUrl)) return;
+        if (e.Button != 0 || string.IsNullOrWhiteSpace(Atleta.FotoUrl) || Silhuetas.EhSilhueta(Atleta.FotoUrl)) return;
         CancelarSegurar();
         suprimirClique = false;
         var cts = segurando = new CancellationTokenSource();

@@ -1,4 +1,4 @@
-@page "/ranking"
+﻿@page "/ranking"
 @using Microsoft.JSInterop
 @implements IDisposable
 @attribute [Authorize]
@@ -47,6 +47,9 @@
                 @(gerandoEscalacaoId == minhaLinha.Id ? "Gerando…" : "Exportar meu time")
             </button>
         }
+
+        @* Compartilhar a lista desta aba (os geradores do Rivvals, Services/CartoesDoApp) *@
+        <BotaoCompartilhar Montar="CartaoDoRankingAsync" Texto="Compartilhar" Compacto="true" Desligado="carregando" />
 
         @if (rodadas.Count > 0 && aba != AbaRanking.PontosAtletas && aba != AbaRanking.Tecnicos)
         {
@@ -225,7 +228,11 @@
                             <div class="rk-at-linha @(abertoTec ? "aberto" : "")" role="button" tabindex="0" aria-expanded="@(abertoTec ? "true" : "false")"
                                  @onclick="() => AlternarExtratoTecnico(t)">
                                 <div class="rk-at-esq">
-                                    @if (!string.IsNullOrWhiteSpace(t.FotoUrl))
+                                    @if (Silhuetas.EhSilhueta(t.FotoUrl))
+                                    {
+                                        <SilhuetaEscolhida Url="@t.FotoUrl" Classe="foto-redonda" Estilo="--d:2.2rem" />
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(t.FotoUrl))
                                     {
                                         <img class="foto-redonda" style="--d:2.2rem" src="@t.FotoUrl" alt="@t.Nome" loading="lazy" draggable="false" />
                                     }
@@ -701,7 +708,7 @@
                 topoCor = porNota ? NotaJogador.Classe(a.Nota!.Value) : null,
                 topoNeg = !porNota && a.Pontos < 0,
                 acoes = porNota ? ItensNotaDoCard(a) : AcoesDoCard(a, extratos.GetValueOrDefault(a.Id)),
-                foto = fotos.TryGetValue(a.Id, out var f) ? f : null,
+                foto = fotos.TryGetValue(a.Id, out var f) && !Silhuetas.EhSilhueta(f) ? f : null,   // silhueta escolhida: a imagem usa a da posição
                 silhueta = SilhuetasAtleta.Caminho(PrimeiraSigla(a.Posicao), a.Nome),   // usada quando o atleta não tem foto
                 time = a.TimeNome,   // define a cor do contorno do atleta (Vermelho / Amarelo)
                 escudo = string.IsNullOrWhiteSpace(a.TimeNome) ? null : $"img/time-{SlugTime(a.TimeNome)}.png"
@@ -968,7 +975,7 @@
                 pos = "TEC",
                 pontos = Fmt2(extrato.Total),
                 data = extrato.Data?.ToString("dd/MM"),
-                foto = t.FotoUrl,
+                foto = Silhuetas.EhSilhueta(t.FotoUrl) ? null : t.FotoUrl,   // a imagem gerada usa a silhueta da posição
                 silhueta = SilhuetasAtleta.Caminho("TEC", t.Nome),
                 time,
                 escudo = time is null ? null : $"img/time-{SlugTime(time)}.png",
@@ -1012,7 +1019,7 @@
             pos = PrimeiraSigla(a.Posicao),
             pontos = Fmt2(a.Pontos),
             data = atletasRodada?.Data?.ToString("dd/MM"),
-            foto = fotos.TryGetValue(a.Id, out var f) ? f : null,
+            foto = fotos.TryGetValue(a.Id, out var f) && !Silhuetas.EhSilhueta(f) ? f : null,   // silhueta escolhida: a imagem usa a da posição
             silhueta = SilhuetasAtleta.Caminho(PrimeiraSigla(a.Posicao), a.Nome),
             time = a.TimeNome,
             escudo = string.IsNullOrWhiteSpace(a.TimeNome) ? null : $"img/time-{SlugTime(a.TimeNome)}.png",
@@ -1221,6 +1228,60 @@
         }
         catch (ErroMercadoException ex) { erroTecnicos = ex.Message; }
         finally { carregandoTecnicos = false; }
+    }
+
+    // ----- a imagem do ranking (os 10 primeiros e, se estiver mais para baixo, a linha da pessoa) -----
+    private Task<CartaoCompartilhado?> CartaoDoRankingAsync()
+    {
+        static string Moeda(decimal v) => CartaoCompartilhado.Pontos(v);
+        List<LinhaNoCartao> Top<T>(IReadOnlyList<T> ordem, Func<T, bool> ehVoce, Func<int, T, LinhaNoCartao> linha)
+        {
+            var lista = ordem.Take(10).Select((x, i) => linha(i + 1, x)).ToList();
+            var minha = ordem.Select((x, i) => (x, i)).FirstOrDefault(t => ehVoce(t.x));
+            if (minha.x is not null && minha.i >= 10)
+                lista.Add(linha(minha.i + 1, minha.x));
+            return lista;
+        }
+
+        CartaoCompartilhado? cartao = null;
+        var rodadaTexto = rodadaSel is { } r ? $"Rodada {r}" : "Geral";
+        switch (aba)
+        {
+            case AbaRanking.PontosTime:
+            case AbaRanking.Torcida:
+            {
+                var ordem = Ordenadas().ToList();
+                var linhasDoCartao = Top(ordem, l => l.EhVoce, (pos, l) => new LinhaNoCartao(pos.ToString(), CartaoCompartilhado.Escudo(l.Escudo),
+                    string.IsNullOrWhiteSpace(l.NomeTime) ? l.NomeUsuario : l.NomeTime,
+                    string.IsNullOrWhiteSpace(l.Apelido) ? l.NomeUsuario : l.Apelido,
+                    porTorcida ? $"{Torcida.Fmt(l.Torcida)}" : $"{Moeda(l.Pontos)} pts"));
+                cartao = CartoesDoApp.DoRanking(porTorcida ? "Ranking da torcida" : "Ranking dos times",
+                    porTorcida ? "torcedores" : rodadaTexto, linhasDoCartao, null, porTorcida ? "torcida" : "ranking");
+                break;
+            }
+            case AbaRanking.PontosAtletas:
+            {
+                var ordem = AtletasFiltrados().OrderByDescending(x => x.Pontos).ToList();
+                var linhasDoCartao = Top(ordem, _ => false, (pos, a) => new LinhaNoCartao(pos.ToString(), null, a.Nome,
+                    string.Join(" · ", new[] { a.Posicao, a.TimeNome }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                    $"{Moeda(a.Pontos)} pts",
+                    a.TimeNome is null ? null : CartaoCompartilhado.CorDoLado(a.TimeNome.Contains("Amarelo", StringComparison.OrdinalIgnoreCase) ? TimePelada.Amarelo : TimePelada.Vermelho)));
+                var data = atletasRodada?.Data is { } d ? CartaoCompartilhado.Data(d) : "Última partida";
+                cartao = CartoesDoApp.DoRanking("Pontos dos atletas", data + (filtroPos is null ? "" : " · " + NomePosicao(filtroPos)),
+                    linhasDoCartao, null, "atletas");
+                break;
+            }
+            case AbaRanking.Tecnicos:
+            {
+                var ordem = tecnicos.OrderByDescending(t => t.Pontos ?? decimal.MinValue).ToList();
+                var linhasDoCartao = Top(ordem, _ => false, (pos, t) => new LinhaNoCartao(pos.ToString(), null, t.Nome,
+                    TimePelada.Rotulo(t.Lado) + (t.Jogou ? " · jogou a partida" : t.Atletas > 0 ? $" · {t.Atletas} atletas" : ""),
+                    t.Pontos is { } p ? $"{Moeda(p)} pts" : "—", t.Lado is null ? null : CartaoCompartilhado.CorDoLado(t.Lado)));
+                cartao = CartoesDoApp.DoRanking("Ranking dos técnicos", "Última partida", linhasDoCartao, null, "tecnicos");
+                break;
+            }
+        }
+        return Task.FromResult(cartao);
     }
 
     private IEnumerable<LinhaRankingClube> Ordenadas() => porTorcida

@@ -1,0 +1,100 @@
+@*
+    A janela para escolher a silhueta do atleta (vinda do Rivvals): as 16 poses inteiras, a cor e a prévia
+    no círculo. "Sem silhueta" volta para a silhueta da posição.
+    Quem usa decide o que fazer com a escolha (OnSalvar recebe o endereço, ou null para tirar).
+*@
+
+<div class="previa-fundo" @onclick="Fechar">
+    <div class="previa sel-sil" role="dialog" aria-modal="true" aria-label="Escolher silhueta" @onclick:stopPropagation="true">
+        <div class="previa-topo">
+            <h3>Silhueta de @Nome</h3>
+            <button type="button" class="adm-icone" disabled="@Salvando" @onclick="Fechar" aria-label="Fechar">✕</button>
+        </div>
+
+        @if (TemFotoDeVerdade)
+        {
+            <p class="adm-dica">@Nome já tem foto. Escolher uma silhueta troca a foto por ela.</p>
+        }
+
+        <div class="sel-sil-previa">
+            @if (numero is { } n)
+            {
+                <SilhuetaEscolhida Url="@Silhuetas.Caminho(n, cor)" />
+                <span class="suave">Assim aparece nas listas e no campo.</span>
+            }
+            else
+            {
+                <span class="suave">Sem silhueta: aparece a silhueta da posição.</span>
+            }
+        </div>
+
+        <span class="adm-rotulo">Pose</span>
+        <div class="sel-sil-grade" role="group" aria-label="Poses">
+            <button type="button" class="sel-sil-opcao @(numero is null ? "escolhida" : "")" aria-pressed="@(numero is null)"
+                    @onclick="() => numero = null">
+                <span class="sel-sil-nenhuma">Sem silhueta</span>
+            </button>
+            @for (var i = 1; i <= Silhuetas.Total; i++)
+            {
+                var este = i;
+                <button type="button" class="sel-sil-opcao @(numero == este ? "escolhida" : "")" aria-pressed="@(numero == este)"
+                        aria-label="Silhueta @este" @onclick="() => numero = este">
+                    <SilhuetaEscolhida Url="@Silhuetas.Caminho(este, cor)" Inteira="true" />
+                </button>
+            }
+        </div>
+
+        <span class="adm-rotulo">Cor</span>
+        <div class="sel-sil-cores" role="group" aria-label="Cores">
+            @foreach (var c in Silhuetas.Paleta)
+            {
+                var chave = c.Chave;
+                <button type="button" class="sel-sil-cor @(cor == chave ? "escolhida" : "")" title="@c.Nome" aria-label="@c.Nome"
+                        aria-pressed="@(cor == chave)" style="--c1: @c.Figura; --c2: @c.Fundo" @onclick="() => cor = chave"></button>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(Erro))
+        {
+            <p class="erro">@Erro</p>
+        }
+
+        <div class="sm2-barra">
+            <button type="button" class="sm2-sec" disabled="@Salvando" @onclick="Fechar">Cancelar</button>
+            <span class="sm2-barra-gap"></span>
+            <button type="button" class="sm2-salvar" disabled="@Salvando" @onclick="Salvar">@(Salvando ? "Salvando…" : "Salvar")</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Nome { get; set; } = "";
+
+    /// <summary>A foto_url atual do atleta (foto, silhueta ou nada).</summary>
+    [Parameter] public string? UrlAtual { get; set; }
+
+    [Parameter] public bool Salvando { get; set; }
+    [Parameter] public string? Erro { get; set; }
+
+    /// <summary>O endereço da silhueta escolhida, ou null para tirar.</summary>
+    [Parameter] public EventCallback<string?> OnSalvar { get; set; }
+    [Parameter] public EventCallback OnFechar { get; set; }
+
+    private int? numero;
+    private string cor = Silhuetas.CorPadrao;
+
+    private bool TemFotoDeVerdade => !string.IsNullOrWhiteSpace(UrlAtual) && !Silhuetas.EhSilhueta(UrlAtual);
+
+    protected override void OnInitialized()
+    {
+        numero = Silhuetas.Numero(UrlAtual);
+        if (numero is not null) cor = Silhuetas.CorDoEndereco(UrlAtual).Chave;
+    }
+
+    private Task Salvar() => OnSalvar.InvokeAsync(numero is { } n ? Silhuetas.Caminho(n, cor) : null);
+
+    private async Task Fechar()
+    {
+        if (!Salvando) await OnFechar.InvokeAsync();
+    }
+}

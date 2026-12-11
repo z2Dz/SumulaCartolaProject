@@ -1,0 +1,160 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@*
+    O CRONÔMETRO de um tempo da súmula (vindo do Rivvals; migração 0005).
+
+    ABERTO: o relógio grande contando PARA BAIXO, a barra do tempo e os botões Pausar/Continuar, +1 min e Encerrar.
+      - O tempo vem da HORA guardada no banco (Models/Cronometro.cs): com o celular bloqueado ou o app fechado ele
+        continua certo.
+      - Quando o tempo acaba: o relógio fica vermelho, "Tempo esgotado", o Encerrar pisca e o APITO toca
+        (js/cronometro.js: som e, no Android, vibração). Uma vez só por tempo, neste aparelho.
+      - Enquanto corre, a tela não apaga (Wake Lock): com a tela apagada o apito não teria como tocar.
+    ENCERRADO: uma linha só, com o tempo jogado ("1º tempo · jogou 25:00") e, no último, o "Reabrir".
+
+    Quem faz as ações é a súmula (OnAcao recebe as constantes de Cronometro).
+*@
+
+@if (Cronometro.Aberto(Periodo))
+{
+    var restante = Cronometro.Restante(Periodo, Agora);
+    var esgotado = restante <= 0;
+    var pausado = Cronometro.Pausado(Periodo);
+    var feito = Math.Min(100, Cronometro.Decorrido(Periodo, Agora) * 100 / Cronometro.Total(Periodo));
+    <section class="crono @(esgotado ? "esgotado" : "") @(pausado ? "pausado" : "")" aria-label="Cronômetro">
+        <p class="crono-titulo">@(Periodo.Numero)º tempo@(pausado ? " · pausado" : "")@(Periodo.AcrescimoSegundos > 0 ? $" · +{Periodo.AcrescimoSegundos / 60} min" : "")</p>
+        <p class="crono-relogio" aria-hidden="true">@Cronometro.Formatar(restante)</p>
+        <div class="crono-barra" aria-hidden="true"><span style="width: @(feito.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></div>
+        @if (esgotado)
+        {
+            <p class="crono-fim" role="alert">Tempo esgotado</p>
+        }
+        @if (PodeEditar)
+        {
+            <div class="crono-botoes">
+                @if (pausado)
+                {
+                    <button type="button" class="crono-botao continuar" disabled="@Ocupado" @onclick="ContinuarAsync">▶ Continuar</button>
+                }
+                else
+                {
+                    <button type="button" class="crono-botao" disabled="@Ocupado" @onclick="() => OnAcao.InvokeAsync(Cronometro.Pausar)">❚❚ Pausar</button>
+                }
+                <button type="button" class="crono-botao" disabled="@Ocupado" @onclick="() => OnAcao.InvokeAsync(Cronometro.MaisUmMinuto)">+1 min</button>
+                <button type="button" class="crono-botao encerrar @(esgotado ? "chamando" : "")" disabled="@Ocupado"
+                        @onclick="() => OnAcao.InvokeAsync(Cronometro.Encerrar)">Encerrar o @(Periodo.Numero)º tempo</button>
+            </div>
+            @if (PodeApagar)
+            {
+                <button type="button" class="crono-link perigo" disabled="@Ocupado" @onclick="() => OnAcao.InvokeAsync(Cronometro.Apagar)">
+                    Começou sem querer? Apagar
+                </button>
+            }
+        }
+    </section>
+}
+else
+{
+    <p class="crono-encerrado">
+        <span>@(Periodo.Numero)º tempo · jogou <strong>@Cronometro.FormatarCurto(Cronometro.Jogado(Periodo, Agora))</strong></span>
+        @if (PodeEditar && Ultimo)
+        {
+            <button type="button" class="crono-link" disabled="@Ocupado" @onclick="() => OnAcao.InvokeAsync(Cronometro.Reabrir)">Reabrir</button>
+        }
+    </p>
+}
+
+@code {
+    [Parameter, EditorRequired] public PeriodoCronometro Periodo { get; set; } = default!;
+
+    /// <summary>A hora do servidor menos a do celular (o relógio do celular pode estar errado).</summary>
+    [Parameter] public TimeSpan DiferencaDoRelogio { get; set; }
+
+    [Parameter] public bool PodeEditar { get; set; } = true;
+    [Parameter] public bool Ocupado { get; set; }
+
+    /// <summary>É o último tempo (só ele reabre).</summary>
+    [Parameter] public bool Ultimo { get; set; }
+
+    /// <summary>Aberto e sem lance no tempo: dá para apagar (começou sem querer).</summary>
+    [Parameter] public bool PodeApagar { get; set; }
+
+    [Parameter] public EventCallback<string> OnAcao { get; set; }
+
+    // Os tempos que já apitaram NESTE aparelho (enquanto o app está aberto): voltar para a súmula não apita de novo.
+    private static readonly HashSet<Guid> jaApitou = [];
+
+    private DateTimeOffset Agora => DateTimeOffset.UtcNow + DiferencaDoRelogio;
+
+    private PeriodicTimer? relogio;
+    private IJSObjectReference? modulo;
+    private bool telaAcesa;
+
+    protected override void OnInitialized()
+    {
+        // Redesenha 4 vezes por segundo (o relógio não "pula" segundos).
+        relogio = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        _ = TicarAsync();
+    }
+
+    private async Task TicarAsync()
+    {
+        try
+        {
+            while (relogio is not null && await relogio.WaitForNextTickAsync())
+            {
+                if (!Cronometro.Aberto(Periodo) || Cronometro.Pausado(Periodo)) continue;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException) { }   // a tela fechou
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var aberto = Cronometro.Aberto(Periodo);
+        var correndo = aberto && !Cronometro.Pausado(Periodo);
+
+        // O apito: uma vez, quando o tempo acaba com o tempo ainda aberto.
+        if (aberto && Cronometro.Esgotado(Periodo, Agora) && jaApitou.Add(Periodo.Id))
+            await Js("apito");
+
+        // A tela acesa só enquanto o relógio corre.
+        var querAcesa = correndo && !Cronometro.Esgotado(Periodo, Agora);
+        if (querAcesa != telaAcesa)
+        {
+            telaAcesa = querAcesa;
+            await Js("telaAcesa", querAcesa);
+        }
+    }
+
+    private async Task ContinuarAsync()
+    {
+        await Js("destravar");   // o toque destrava o som (iPhone): o apito do fim pode tocar sozinho
+        await OnAcao.InvokeAsync(Cronometro.Continuar);
+    }
+
+    // Um erro no JS (navegador sem som, tela fechando) não derruba a súmula.
+    private async Task Js(string funcao, params object?[] argumentos)
+    {
+        try
+        {
+            modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cronometro.js");
+            await modulo.InvokeVoidAsync(funcao, argumentos);
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        catch (TaskCanceledException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        relogio?.Dispose();
+        relogio = null;
+        if (telaAcesa) await Js("telaAcesa", false);
+        if (modulo is not null)
+        {
+            try { await modulo.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
+}

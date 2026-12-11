@@ -1,4 +1,4 @@
-namespace SumulaCartolaProject.Models;
+﻿namespace SumulaCartolaProject.Models;
 
 /// <summary>Times da pelada. No banco continuam sendo "casa" e "visitante": Vermelho = casa, Amarelo = visitante.</summary>
 public static class TimePelada
@@ -172,6 +172,11 @@ public class LinhaSumula
     public int Desarmes { get; set; }
     public int Desarmes1T { get; set; }
     public int Desarmes2T { get; set; }
+
+    /// <summary>Passe errado (-0,5 ponto cada; migração 0010): total do jogo e quantos foram no 1T / 2T.</summary>
+    public int PassesErrados { get; set; }
+    public int PassesErrados1T { get; set; }
+    public int PassesErrados2T { get; set; }
 
     /// <summary>Total de gols. Ao editar, grava tudo em gols_1t e zera gols_2t (a tela não separa por tempo).</summary>
     public int Gols

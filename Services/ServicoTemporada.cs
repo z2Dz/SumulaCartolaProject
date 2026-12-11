@@ -1,10 +1,29 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using SumulaCartolaProject.Models;
 
 namespace SumulaCartolaProject.Servicos;
 
 public class ServicoTemporada(Supabase.Client supabase)
 {
+    private readonly Dictionary<int, List<ResultadoTemporada>> resultados = new();
+
+    /// <summary>
+    /// Vitórias, empates e derrotas de cada atleta no ano (papel + app). Guarda por ano enquanto o app está aberto.
+    /// Sem a migração 0009, volta vazio e a ficha só não mostra esses quadrados.
+    /// </summary>
+    public async Task<List<ResultadoTemporada>> ResultadosAsync(int ano)
+    {
+        if (resultados.TryGetValue(ano, out var pronto)) return pronto;
+        try
+        {
+            var r = await supabase.Rpc("temporada_resultados", new Dictionary<string, object> { ["p_ano"] = ano });
+            var lista = JsonConvert.DeserializeObject<List<ResultadoTemporada>>(r.Content ?? "[]") ?? new();
+            resultados[ano] = lista;
+            return lista;
+        }
+        catch { return new(); }
+    }
+
     public async Task<List<ResumoTemporada>> ResumoAsync(int ano)
     {
         var r = await supabase.Rpc("temporada_resumo", new Dictionary<string, object> { ["p_ano"] = ano });

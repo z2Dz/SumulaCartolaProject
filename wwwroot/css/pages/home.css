@@ -582,3 +582,26 @@
     .meu-atleta-ved .v { color: #19c98a; font-weight: 700; }
     .meu-atleta-ved .e { opacity: .8; font-weight: 700; }
     .meu-atleta-ved .d { color: #ff6b6b; font-weight: 700; }
+
+/* Foto do "Meu jogador" com o lápis para escolher a silhueta (Componentes/EscolherSilhueta) */
+.meu-atleta-foto {
+    position: relative;
+    flex: none;
+    display: inline-block;
+}
+
+.meu-atleta-sil {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 2px solid var(--cartao);
+    border-radius: 50%;
+    background: var(--acento);
+    color: #06140e;
+    cursor: pointer;
+}

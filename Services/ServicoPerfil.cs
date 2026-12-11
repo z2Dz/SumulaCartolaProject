@@ -65,6 +65,30 @@ public class ServicoPerfil
     /// Atleta vinculado à conta logada, com os números das partidas finalizadas (função meu_atleta, migração 0002).
     /// Devolve null se a conta não tem atleta ou se a migração ainda não foi aplicada.
     /// </summary>
+    /// <summary>
+    /// Escolhe (ou tira, com null) a silhueta do jogador vinculado à conta (migração 0006).
+    /// Devolve null se deu certo, ou o texto do erro.
+    /// </summary>
+    public async Task<string?> DefinirMinhaSilhuetaAsync(string? fotoUrl)
+    {
+        try
+        {
+            await _supabase.Rpc("definir_minha_silhueta", new Dictionary<string, object> { ["p_foto_url"] = fotoUrl! });
+            return null;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var msg = (string?)JObject.Parse(ex.Message)["message"];
+                if (!string.IsNullOrWhiteSpace(msg))
+                    return msg.Contains("definir_minha_silhueta") ? "A escolha de silhueta ainda não foi ativada. Peça ao admin para rodar a migração 0006." : msg;
+            }
+            catch { }
+            return "Não foi possível salvar a silhueta. Tente de novo.";
+        }
+    }
+
     public async Task<MeuAtleta?> MeuAtletaAsync()
     {
         JObject? t;

@@ -1,0 +1,252 @@
+/* A carta de jogador (Componentes/CartaDoJogador, trazida do Rivvals) e o botão Compartilhar
+   (Componentes/BotaoCompartilhar). As cores são as do Rivvals. */
+
+.cj-carta {
+    --claro: #F3C9A0;
+    --meio: #C98A4B;
+    --escuro: #7A4A22;
+    --tinta: #2A1608;
+    position: relative;
+    justify-self: center;
+    width: 100%;
+    max-width: 19rem;
+    margin: 0 auto;
+    padding: 1rem;
+    border-radius: 18px;
+    overflow: hidden;
+    color: var(--tinta);
+    background: linear-gradient(155deg, var(--claro) 0%, var(--meio) 38%, var(--escuro) 72%, var(--meio) 100%);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+
+    /* o brilho de carta rara: uma faixa clara na diagonal */
+    .cj-carta::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .4) 45%, transparent 55%);
+        pointer-events: none;
+    }
+
+    .cj-carta > * {
+        position: relative;
+        z-index: 1;
+    }
+
+.cj-prata { --claro: #FFFFFF; --meio: #C9D4CE; --escuro: #7F8E87; --tinta: #14201B; }
+.cj-ouro { --claro: #FFF1B0; --meio: #F5C518; --escuro: #B98A0B; --tinta: #1B1406; }
+
+/* a especial (90+): escura, com o verde brilhando em volta e listras finas */
+.cj-especial {
+    --tinta: #E8EFEB;
+    background:
+        radial-gradient(circle at 30% 15%, rgba(25, 201, 138, .55), transparent 55%),
+        linear-gradient(155deg, #0E2A20 0%, #07110D 45%, #0B3A2A 75%, #19C98A 100%);
+    border: 1px solid #19C98A;
+    box-shadow: 0 0 28px rgba(25, 201, 138, .55), 0 10px 30px rgba(0, 0, 0, .5);
+}
+
+    .cj-especial::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .05) 0 2px, transparent 2px 9px);
+        pointer-events: none;
+    }
+
+    .cj-especial .cj-nota,
+    .cj-especial .cj-nome {
+        color: #19C98A;
+        text-shadow: 0 0 12px rgba(25, 201, 138, .6);
+    }
+
+.cj-alto {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+}
+
+    .cj-alto > div {
+        display: grid;
+    }
+
+.cj-nota {
+    font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    font-size: 3.5rem;
+    font-weight: 700;
+    line-height: .85;
+}
+
+.cj-posicao {
+    font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+}
+
+.cj-nivel {
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    opacity: .75;
+}
+
+.cj-escudo {
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35));
+}
+
+/* a foto grande, no meio */
+.cj-foto {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    margin: -.25rem 0 .5rem;
+}
+
+    .cj-foto .foto-jogador,
+    .cj-foto .foto-redonda,
+    .cj-foto img {
+        border-color: color-mix(in srgb, var(--tinta) 35%, transparent);
+    }
+
+.cj-nome {
+    margin: 0;
+    font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+    color: var(--tinta);
+}
+
+/* as 5 notas numa linha, entre dois traços */
+.cj-notas,
+.cj-numeros {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    margin: .75rem 0 .5rem;
+    padding: .5rem 0;
+    border-block: 1px solid color-mix(in srgb, var(--tinta) 25%, transparent);
+    text-align: center;
+}
+
+.cj-numeros {
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0;
+    border-top: 0;
+    padding-top: .1rem;
+}
+
+    .cj-notas b,
+    .cj-numeros b {
+        display: block;
+        font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1;
+    }
+
+    .cj-notas small,
+    .cj-numeros small {
+        font-size: .7rem;
+        font-weight: 800;
+        opacity: .7;
+    }
+
+.cj-acoes {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    margin-top: .75rem;
+}
+
+.cj-link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--tinta);
+    font: inherit;
+    font-size: .85rem;
+    font-weight: 800;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* ----- o botão Compartilhar ----- */
+.compartilhar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .6rem 1rem;
+    border: 1px solid var(--acento);
+    border-radius: 12px;
+    background: rgba(25, 201, 138, .1);
+    color: var(--acento);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+    .compartilhar.compacto {
+        padding: .3rem .75rem;
+        border-radius: 999px;
+        font-size: .82rem;
+    }
+
+    .compartilhar:disabled {
+        opacity: .55;
+        cursor: progress;
+    }
+
+    .compartilhar:hover:not(:disabled) {
+        background: rgba(25, 201, 138, .2);
+    }
+
+.compartilhar-erro {
+    margin: .4rem 0 0;
+}
+
+.compartilhar-janela {
+    max-width: 460px;
+}
+
+.compartilhar-previa {
+    display: block;
+    width: 100%;
+    max-height: 62dvh;
+    object-fit: contain;
+    border-radius: 12px;
+    background: #07110D;
+}
+
+.compartilhar-aviso {
+    margin: .7rem 0 0;
+    padding: .5rem .7rem;
+    border-radius: 10px;
+    background: rgba(25, 201, 138, .12);
+    color: var(--acento);
+    font-size: .9rem;
+}
+
+.compartilhar-botoes {
+    display: flex;
+    gap: .6rem;
+    margin-top: .8rem;
+}
+
+    .compartilhar-botoes > * {
+        flex: 1;
+    }
+
+/* uma fileira de botões de compartilhar (pílulas), à direita */
+.compartilhar-linha {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .5rem;
+    margin: .5rem 0;
+}

@@ -1,0 +1,45 @@
+@* O radar do atleta com o "Comparar com": quem vê escolhe outro atleta e a área dele aparece por cima, em amarelo. *@
+<div class="radar-com-comparacao">
+    <RadarAtributos Eixos="AtributosDoAtleta.Lista" Valores="AtributosDoAtleta.Do(Tela, Atleta)" Nome="@Atleta.Nome"
+                    Comparacao="@(Outro is { } o ? AtributosDoAtleta.Do(Tela, o) : null)"
+                    NomeComparacao="@Outro?.Nome"
+                    Explicacoes="AtributosDoAtleta.Explicacoes" />
+
+    @if (Outros.Count > 0)
+    {
+        <label class="radar-comparar @(Outro is not null ? "comparando" : "")">
+            <IconeUi Nome="troca" Tamanho="14" />
+            <select @bind="escolhido" aria-label="Comparar com outro atleta">
+                <option value="">Comparar com...</option>
+                @foreach (var a in Outros)
+                {
+                    <option value="@a.AtletaId">@a.Nome@(a.EuMesmo ? " (você)" : "")</option>
+                }
+            </select>
+        </label>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TelaEstatisticas Tela { get; set; } = default!;
+    [Parameter, EditorRequired] public AtletaEstatistica Atleta { get; set; } = default!;
+
+    private string escolhido = "";
+    private Guid atletaAnterior;
+
+    protected override void OnParametersSet()
+    {
+        // Abriu a ficha de outro atleta: a comparação volta para ninguém
+        if (Atleta.AtletaId != atletaAnterior) escolhido = "";
+        atletaAnterior = Atleta.AtletaId;
+    }
+
+    // "Você" primeiro (comparar comigo é o mais comum), depois por nome
+    private List<AtletaEstatistica> Outros =>
+        Tela.Atletas.Where(a => a.AtletaId != Atleta.AtletaId && a.Jogos > 0)
+            .OrderByDescending(a => a.EuMesmo)
+            .ThenBy(a => a.Nome, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    private AtletaEstatistica? Outro =>
+        Guid.TryParse(escolhido, out var id) ? Tela.Atletas.FirstOrDefault(a => a.AtletaId == id) : null;
+}

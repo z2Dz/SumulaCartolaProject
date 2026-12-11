@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.JSInterop;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -155,7 +155,10 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
                 FaltasCometidas2T = Inteiro(t["faltas_cometidas_2t"]) ?? 0,
                 Desarmes = Inteiro(t["desarmes"]) ?? 0,
                 Desarmes1T = Inteiro(t["desarmes_1t"]) ?? 0,
-                Desarmes2T = Inteiro(t["desarmes_2t"]) ?? 0
+                Desarmes2T = Inteiro(t["desarmes_2t"]) ?? 0,
+                PassesErrados = Inteiro(t["passes_errados"]) ?? 0,
+                PassesErrados1T = Inteiro(t["passes_errados_1t"]) ?? 0,
+                PassesErrados2T = Inteiro(t["passes_errados_2t"]) ?? 0
             }).ToList();
 
     // ----- Partidas -----
@@ -302,7 +305,10 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
                 ["faltas_cometidas_2t"] = l.FaltasCometidas2T,
                 ["desarmes"] = l.Desarmes,
                 ["desarmes_1t"] = l.Desarmes1T,
-                ["desarmes_2t"] = l.Desarmes2T
+                ["desarmes_2t"] = l.Desarmes2T,
+                ["passes_errados"] = l.PassesErrados,
+                ["passes_errados_1t"] = l.PassesErrados1T,
+                ["passes_errados_2t"] = l.PassesErrados2T
             }).ToList()
         };
         if (status is not null) p["p_status"] = status;
@@ -343,6 +349,14 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
             AtletaNome = t["atleta_nome"]?.Type == JTokenType.Null ? null : (string?)t["atleta_nome"]
         }).ToList();
 
+    /// <summary>Gera o código para a conta trocar a senha no login (migração 0007). Vale 24 horas, uma vez.</summary>
+    public async Task<(string Codigo, DateTimeOffset ExpiraEm)> GerarCodigoSenhaAsync(Guid usuarioId)
+    {
+        var t = await ChamarAsync("admin_gerar_codigo_senha", new() { ["p_usuario"] = usuarioId }) as JObject
+                ?? throw new ErroAdminException("Resposta inesperada ao gerar o código.");
+        return ((string)t["codigo"]!, DateTimeOffset.Parse((string)t["expira_em"]!, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     /// <summary>Liga a conta ao atleta. Conta nula desvincula.</summary>
     public Task VincularContaAsync(Guid atletaId, Guid? usuarioId) =>
         ChamarAsync("vincular_conta_atleta", new()
@@ -350,6 +364,71 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
             ["p_atleta"] = atletaId,
             ["p_usuario"] = usuarioId!   // null vira JSON null: desvincula
         });
+
+    // ----- Lances um a um (migração 0004) -----
+    /// <summary>Troca todos os lances da partida pelos da lista, na ordem dela.</summary>
+    public Task SalvarLancesAsync(Guid partidaId, IEnumerable<LanceSalvo> lances) =>
+        ChamarAsync("salvar_lances", new()
+        {
+            ["p_partida"] = partidaId,
+            ["p_lances"] = lances.Select(l => new Dictionary<string, object?>
+            {
+                ["atleta_id"] = l.AtletaId.ToString(),
+                ["lado"] = l.Lado,
+                ["tipo"] = l.Tipo,
+                ["tempo"] = l.Tempo,
+                ["minuto"] = l.Minuto,
+                ["assistente_id"] = l.AssistenteId?.ToString()
+            }).ToList()
+        });
+
+    /// <summary>Os lances guardados da partida, na ordem do jogo (vazio se nunca foram salvos).</summary>
+    public async Task<List<LanceSalvo>> ObterLancesAsync(Guid partidaId) =>
+        (await ChamarArrayAsync("obter_lances", new() { ["p_partida"] = partidaId }))
+            .Select(LerLance).ToList();
+
+    internal static LanceSalvo LerLance(JToken t) => new(
+        Guid.Parse((string)t["atleta_id"]!),
+        (string?)t["nome"] ?? "",
+        (string?)t["lado"] ?? LinhaSumula.Casa,
+        (string?)t["tipo"] ?? "",
+        Inteiro(t["tempo"]) ?? 0,
+        Inteiro(t["minuto"]),
+        Guid.TryParse((string?)t["assistente_id"], out var a) ? a : null,
+        t["assistente_nome"]?.Type == JTokenType.Null ? null : (string?)t["assistente_nome"]);
+
+    // ----- Cronômetro da súmula (migração 0005) -----
+    public async Task<EstadoCronometro> ObterCronometroAsync(Guid partidaId) =>
+        LerCronometro(await ChamarAsync("cronometro_da_partida", new() { ["p_partida"] = partidaId }));
+
+    /// <summary>Começa o próximo tempo (1º, depois 2º) com a duração escolhida.</summary>
+    public async Task<EstadoCronometro> IniciarPeriodoAsync(Guid partidaId, int duracaoSegundos) =>
+        LerCronometro(await ChamarAsync("iniciar_periodo", new() { ["p_partida"] = partidaId, ["p_duracao_segundos"] = duracaoSegundos }));
+
+    /// <summary>Pausar, continuar, +1 min, encerrar, reabrir ou apagar (constantes em <see cref="Cronometro"/>).</summary>
+    public async Task<EstadoCronometro> MexerNoPeriodoAsync(Guid periodoId, string acao) =>
+        LerCronometro(await ChamarAsync("mexer_no_periodo", new() { ["p_periodo"] = periodoId, ["p_acao"] = acao }));
+
+    private static EstadoCronometro LerCronometro(JToken? t)
+    {
+        if (t is not JObject o) return EstadoCronometro.Vazio;
+        var agora = Data(o["agora"]) ?? DateTimeOffset.UtcNow;
+        var periodos = (o["periodos"] as JArray ?? new JArray()).Select(p => new PeriodoCronometro(
+            Guid.Parse((string)p["id"]!),
+            Inteiro(p["numero"]) ?? 1,
+            Inteiro(p["duracao_segundos"]) ?? 60,
+            Inteiro(p["acrescimo_segundos"]) ?? 0,
+            Data(p["iniciado_em"]) ?? agora,
+            Data(p["pausado_em"]),
+            Inteiro(p["pausado_segundos"]) ?? 0,
+            Data(p["encerrado_em"]))).ToList();
+        return new EstadoCronometro(periodos, agora - DateTimeOffset.UtcNow);
+    }
+
+    private static DateTimeOffset? Data(JToken? t) =>
+        t is null || t.Type == JTokenType.Null ? null
+        : DateTimeOffset.TryParse((string?)t, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
 
     // ----- Infra -----
     private static T LerAtleta<T>(JToken t) where T : AtletaResumo, new() => new()

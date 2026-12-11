@@ -41,8 +41,13 @@
             }
 
             <span class="adm-rotulo">Foto</span>
-            <SeletorFoto Nome="@nome" FotoUrlAtual="@Atleta?.FotoUrl" Posicoes="@posicoes" Tamanho="72"
+            <SeletorFoto Nome="@nome" FotoUrlAtual="@(silhuetaNova ?? Atleta?.FotoUrl)" Posicoes="@posicoes" Tamanho="72"
                          @bind-Foto="fotoBytes" @bind-Removida="removerFoto" />
+
+            @* Sem foto, o atleta pode ficar com uma das silhuetas (Models/Silhuetas): ela vai no lugar da foto. *@
+            <button type="button" class="botao-sec adm-topo-gap" @onclick="() => escolhendoSilhueta = true">
+                @(Silhuetas.EhSilhueta(silhuetaNova ?? (removerFoto ? null : Atleta?.FotoUrl)) ? "Trocar a silhueta" : "Usar uma silhueta no lugar da foto")
+            </button>
 
             @if (PodeEditarFoto)
             {
@@ -71,6 +76,12 @@
     </div>
 </div>
 
+@if (escolhendoSilhueta)
+{
+    <EscolherSilhueta Nome="@(string.IsNullOrWhiteSpace(nome) ? "atleta" : nome)" UrlAtual="@(silhuetaNova ?? (removerFoto ? null : Atleta?.FotoUrl))"
+                      OnSalvar="EscolherSilhuetaAdmin" OnFechar="() => escolhendoSilhueta = false" />
+}
+
 @if (origemEdicao is not null)
 {
     <RecortarFoto Origem="@origemEdicao" MostrarCirculo="false" OnConfirmar="AplicarFotoEditada" OnCancelar="() => origemEdicao = null" />
@@ -94,7 +105,20 @@
     // time do técnico (TimePelada.Vermelho / Amarelo); só aparece quando o atleta tem a posição TEC
     private string? timeTecnico, timeTecnicoOriginal;   // foto sendo editada no recorte (URL da foto atual ou data URL da foto nova)
 
-    private bool PodeEditarFoto => fotoBytes is not null || (!removerFoto && !string.IsNullOrWhiteSpace(Atleta?.FotoUrl));
+    private bool PodeEditarFoto => fotoBytes is not null || (!removerFoto && silhuetaNova is null && !string.IsNullOrWhiteSpace(Atleta?.FotoUrl) && !Silhuetas.EhSilhueta(Atleta?.FotoUrl));
+
+    // Silhueta escolhida aqui (ainda não salva). Uma foto nova escolhida depois tem prioridade.
+    private string? silhuetaNova;
+    private bool escolhendoSilhueta;
+
+    private void EscolherSilhuetaAdmin(string? url)
+    {
+        escolhendoSilhueta = false;
+        fotoBytes = null;
+        silhuetaNova = url;
+        // "Sem silhueta": se o atleta estava com uma, tira (volta a silhueta da posição)
+        removerFoto = url is null && Silhuetas.EhSilhueta(Atleta?.FotoUrl);
+    }
 
     private void AbrirEdicaoFoto() =>
         origemEdicao = fotoBytes is not null ? ParaDataUrl(fotoBytes) : Atleta!.FotoUrl;
@@ -143,7 +167,7 @@
         salvando = true;
         try
         {
-            string? url = fotoBytes is null ? null : await Servico.EnviarFotoAsync(fotoBytes);
+            string? url = fotoBytes is null ? (removerFoto ? null : silhuetaNova) : await Servico.EnviarFotoAsync(fotoBytes);
             var ordenadas = PosicoesAtleta.Todas.Select(p => p.Sigla).Where(posicoes.Contains).ToList();
 
             var resultado = Atleta is null

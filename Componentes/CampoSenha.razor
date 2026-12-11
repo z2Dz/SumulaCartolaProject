@@ -1,0 +1,28 @@
+@*
+    Campo de senha com o botão do olho para ver o que foi digitado (login, criar conta, nova senha).
+    Uso: <CampoSenha @bind-Valor="senha" Autocomplete="current-password" Placeholder="mínimo 6 caracteres" />
+    O botão é type="button": tocar nele não envia o formulário.
+*@
+
+<span class="campo-senha">
+    <input type="@(visivel ? "text" : "password")" value="@Valor" @oninput="AoDigitar"
+           autocomplete="@Autocomplete" placeholder="@Placeholder" id="@Id"
+           autocapitalize="none" autocorrect="off" spellcheck="false" />
+    <button type="button" class="campo-senha-olho" @onclick="() => visivel = !visivel"
+            aria-label="@(visivel ? "Esconder a senha" : "Mostrar a senha")" aria-pressed="@(visivel ? "true" : "false")"
+            title="@(visivel ? "Esconder a senha" : "Mostrar a senha")">
+        <IconeUi Nome="@(visivel ? "olho_off" : "olho")" Tamanho="20" />
+    </button>
+</span>
+
+@code {
+    [Parameter] public string Valor { get; set; } = "";
+    [Parameter] public EventCallback<string> ValorChanged { get; set; }
+    [Parameter] public string Autocomplete { get; set; } = "current-password";
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string? Id { get; set; }
+
+    private bool visivel;
+
+    private Task AoDigitar(ChangeEventArgs e) => ValorChanged.InvokeAsync(e.Value?.ToString() ?? "");
+}

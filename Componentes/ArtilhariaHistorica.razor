@@ -1,43 +1,21 @@
-@page "/historico"
 @using SumulaCartolaProject.Models
 @using SumulaCartolaProject.Servicos
 @inject ServicoHistorico Servico
 @inject ServicoTemporada ServicoTemp
 @using System.Globalization
 
-<PageTitle>Histórico de gols</PageTitle>
+@*
+    A ARTILHARIA da pelada desde 2008: era a página Histórico de gols, agora a aba Artilharia de Estatísticas
+    (aberta para todos, sem login). Quem carrega o histórico e escolhe o ano é a página (Ano 0 = Geral).
+    Tocar num jogador abre a FICHA dele logo abaixo da linha (a página monta o que vai nela: Ficha).
+*@
 
 <div class="hist">
-    <h1 class="hist-d">Histórico de gols</h1>
-    <p class="hist-sub hist-d">Artilheiros da pelada desde 2008</p>
+    @{
 
-    @if (carregando)
-    {
-        <p class="hist-msg">Carregando histórico…</p>
-    }
-    else if (erro is not null)
-    {
-        <p class="hist-msg hist-erro">@erro</p>
-        <button class="hist-btn" @onclick="Carregar">Tentar de novo</button>
-    }
-    else
-    {
         var porAtleta = ResumoPorAtleta;
         var tabela = LinhasTabela(porAtleta);
         <div class="hist-m">
-            <a class="m-voltar" href="/">‹ Início</a>
-            <h1 class="m-h1">Histórico de gols</h1>
-            <p class="m-sub">Artilheiros da pelada desde 2008</p>
-
-            <div class="m-pills">
-                <button class="@(Aba == 0 ? "on" : "")" @onclick="() => Aba = 0">Geral</button>
-                @foreach (var a in anos)
-                {
-                    var ano = a;
-                    <button class="@(Aba == ano ? "on" : "")" @onclick="() => Aba = ano">@ano</button>
-                }
-            </div>
-
             <div class="m-cards">
                 <div>
                     <i class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M12 7.5l3.2 2.3-1.2 3.8h-4l-1.2-3.8z"/></svg></i>
@@ -84,9 +62,11 @@
                     @foreach (var l in tabela)
                     {
                         var r = ResumoDe(l, porAtleta);
-                        <div class="m-row @(l.Posicao == 1 ? "p1" : "")">
+                        var aberta = abertoJogador == l.JogadorId;
+                        <div class="m-row @(l.Posicao == 1 ? "p1" : "") com-ficha @(aberta ? "aberta" : "") @(EhEu(l) ? "eu" : "")" @key="l.JogadorId"
+                             @onclick="() => Alternar(l)" aria-expanded="@(aberta ? "true" : "false")">
                             <span class="c-pos">@l.Posicao</span>
-                            <span class="c-nome @(l.Ativo ? "" : "off")">@l.Nome</span>
+                            <span class="c-nome @(l.Ativo ? "" : "off")">@l.Nome@(EhEu(l) ? " (você)" : "")</span>
                             <span class="c-n t-v">@(r is null ? "–" : r.JogosVermelho.ToString())</span>
                             <span class="c-n t-a">@(r is null ? "–" : r.JogosAmarelo.ToString())</span>
                             <span class="c-n">@(r is null ? "–" : r.Amarelos.ToString())</span>
@@ -97,6 +77,10 @@
                             <span class="c-n gc">@(r is null ? "–" : r.GolsContra.ToString())</span>
                             <span class="c-g"><b>@l.Gols</b></span>
                         </div>
+                        @if (aberta && Ficha is not null)
+                        {
+                            <div class="hist-ficha" @key="(l.JogadorId, 1)">@Ficha(FichaDe(l, r))</div>
+                        }
                     }
                 </div>
             </div>
@@ -152,13 +136,6 @@
                         <option value="ativos">Só ativos</option>
                         <option value="inativos">Só inativos</option>
                     </select>
-                    <select class="hist-ano" @bind="Aba" aria-label="Temporada">
-                        <option value="0">Geral</option>
-                        @foreach (var a in anos)
-                        {
-                            <option value="@a">@a</option>
-                        }
-                    </select>
                 </div>
 
                 <div class="hist-resumo">
@@ -202,9 +179,11 @@
                         @foreach (var l in tabela)
                         {
                             var r = ResumoDe(l, porAtleta);
-                            <li class="@(l.Posicao <= 3 ? "top" + l.Posicao : "")">
+                            var aberta = abertoJogador == l.JogadorId;
+                            <li class="@(l.Posicao <= 3 ? "top" + l.Posicao : "") com-ficha @(aberta ? "aberta" : "") @(EhEu(l) ? "eu" : "")" @key="l.JogadorId"
+                                @onclick="() => Alternar(l)" title="@(aberta ? "Fechar a ficha" : "Ver a ficha de " + l.Nome)">
                                 <span class="pos">@l.Posicao</span>
-                                <span class="nome">@l.Nome @if (!l.Ativo){<em>inativo</em>}</span>
+                                <span class="nome">@l.Nome@(EhEu(l) ? " (você)" : "") @if (!l.Ativo){<em>inativo</em>}</span>
                                 @if (EhTemporadaAtual)
                                 {
                                     <span class="n">@(r is null ? "–" : r.JogosVermelho.ToString())</span>
@@ -218,6 +197,10 @@
                                 }
                                 <span class="gols">@l.Gols</span>
                             </li>
+                            @if (aberta && Ficha is not null)
+                            {
+                                <li class="hist-ficha" @key="(l.JogadorId, 1)">@Ficha(FichaDe(l, r))</li>
+                            }
                         }
                     </ol>
                     @if (Aba == 0 && outrosGeral > 0)
@@ -231,47 +214,61 @@
 </div>
 
 @code {
-    List<HistoricoArtilheiro> jogadores = new();
-    List<HistoricoGol> gols = new();
-    List<int> anos = new();
-    bool carregando = true;
-    string? erro;
+    /// <summary>Os artilheiros e os gols por ano (a página carrega uma vez e passa).</summary>
+    [Parameter, EditorRequired] public List<HistoricoArtilheiro> Jogadores { get; set; } = new();
+    [Parameter, EditorRequired] public List<HistoricoGol> Gols { get; set; } = new();
+    /// <summary>O ano escolhido no topo da página; 0 = Geral (todos os anos).</summary>
+    [Parameter] public int Ano { get; set; }
+    /// <summary>O que vai na ficha aberta embaixo da linha do jogador (a página monta).</summary>
+    [Parameter] public RenderFragment<FichaHistorica>? Ficha { get; set; }
+    /// <summary>O atleta da conta de quem está vendo: a linha dele aparece marcada e a ficha já abre.</summary>
+    [Parameter] public Guid? Eu { get; set; }
+
+    /// <summary>Um jogador da tabela, para a ficha: os gols do ano escolhido (ou de toda a história, no Geral),
+    /// a posição e, na temporada atual, o resumo (jogos, times, cartões, assistências).</summary>
+    public sealed record FichaHistorica(long JogadorId, Guid? AtletaId, string Nome, bool Ativo, int Gols, int Posicao, ResumoTemporada? Resumo, IReadOnlyList<ResumoTemporada> Resumos);
+
+    List<HistoricoArtilheiro> jogadores => Jogadores;
+    List<HistoricoGol> gols => Gols;
     string busca = "";
     string filtro = "todos";
-    int aba = DateTime.Now.Year;   // sempre abre na temporada atual
-    bool primeiraCarga = true;
     const int MinJogosMedia = 5;
     static readonly CultureInfo PtBr = new("pt-BR");
     Dictionary<int, List<ResumoTemporada>> resumos = new();
-    int Aba
-    {
-        get => aba;
-        set { if (aba == value) return; aba = value; _ = CarregarResumoAsync(value); }
-    }
+    int Aba => Ano;
     int totalGols => Linhas.Sum(l => l.Gols);
     int outrosGeral => jogadores.Sum(j => j.GolsOutros ?? 0);
 
-    protected override async Task OnInitializedAsync() => await Carregar();
-
-    async Task Carregar()
+    protected override async Task OnInitializedAsync()
     {
-        carregando = true; erro = null;
-        try
-        {
-            (jogadores, gols) = await Servico.CarregarAsync();
-            try { pelada = await Servico.CarregarPeladaAsync(); peladaOk = true; }
-            catch { peladaOk = false; }
-            anos = gols.Where(g => g.Ano.HasValue).Select(g => g.Ano!.Value).Distinct().OrderByDescending(a => a).ToList();
-            if (primeiraCarga)
-            {
-                primeiraCarga = false;
-                if (!anos.Contains(aba)) aba = anos.FirstOrDefault();
-            }
-        }
-        catch (Exception ex) { erro = "Não foi possível carregar o histórico: " + ex.Message; }
-        carregando = false;
-        await CarregarResumoAsync(aba);
+        try { pelada = await Servico.CarregarPeladaAsync(); peladaOk = true; }
+        catch { peladaOk = false; }
     }
+
+    int anoCarregado = -1;
+    protected override async Task OnParametersSetAsync()
+    {
+        // A ficha de quem está vendo já abre (uma vez só)
+        if (!abriuEu && Eu is Guid eu && jogadores.FirstOrDefault(j => j.AtletaId == eu) is { } meu)
+        {
+            abriuEu = true;
+            abertoJogador = meu.JogadorId;
+        }
+        if (anoCarregado == Ano) return;
+        anoCarregado = Ano;
+        await CarregarResumoAsync(Ano);
+    }
+
+    long? abertoJogador;
+    bool abriuEu;
+
+    Guid? AtletaDe(LinhaRanking l) => jogadores.FirstOrDefault(j => j.JogadorId == l.JogadorId)?.AtletaId;
+    bool EhEu(LinhaRanking l) => Eu is Guid eu && AtletaDe(l) == eu;
+
+    void Alternar(LinhaRanking l) => abertoJogador = abertoJogador == l.JogadorId ? null : l.JogadorId;
+
+    FichaHistorica FichaDe(LinhaRanking l, ResumoTemporada? r) =>
+        new(l.JogadorId, AtletaDe(l), l.Nome, l.Ativo, l.Gols, l.Posicao, r, ResumoAtual);
 
     // "Ativo" aqui significa: joga na pelada (flag joga_pelada, marcado no admin). Não é o ativo do Cartola.
     // Se a leitura falhar, cai no flag antigo para não zerar a lista.
@@ -434,7 +431,7 @@
 }
 
 <style>
-    .hist { --hist-h: calc(100dvh - 8.5rem); max-width: 1700px; margin: 0 auto; padding: 1rem; box-sizing: border-box; height: var(--hist-h); display: flex; flex-direction: column; overflow: hidden; }
+    .hist { display: flex; flex-direction: column; }
     .hist > * { flex: none; }
     .hist > .hist-corpo { flex: 1 1 auto; min-height: 0; }
     .hist-corpo { display: grid; grid-template-columns: 340px 1fr; gap: 1rem; }
@@ -463,7 +460,6 @@
     .hist-lista { flex: 1 1 auto !important; min-height: 0; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; }
     .hist-lista li { flex: none; }
     .hist-lista::-webkit-scrollbar { display: none; }
-    @@media (min-width: 900px) { .hist { --hist-h: 100dvh; } }
     .hist h1 { margin: 0; font-size: 1.6rem; }
     .hist-sub { opacity: .7; margin: .2rem 0 1rem; }
     .hist-abas { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .5rem; scrollbar-width: none; }
@@ -487,9 +483,6 @@
     .hist-lista li.top1 { border-color: #ffd24a; } .hist-lista li.top2 { border-color: #c9d1d9; } .hist-lista li.top3 { border-color: #c98a4b; }
     .hist-msg, .hist-nota { opacity: .75; } .hist-nota { font-size: .8rem; margin-top: .8rem; } .hist-erro { color: #ff7b7b; opacity: 1; }
     @@media (min-width: 900px) {
-        .hist { padding: 1.2rem 1.6rem 1.4rem; }
-        .hist h1 { font-size: 2rem; }
-        .hist-sub { font-size: 1rem; margin-bottom: .9rem; }
         .hist-corpo { grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); gap: 1.4rem; }
         .hist-lado { order: 2; overflow: hidden; }
         .hist-corpo.sem-lado { grid-template-columns: 1fr; }
@@ -543,10 +536,15 @@
     .hist-cab .ord.on, .m-head .ord.on { color: #3ee0a8; }
     .hist-cab .ord.on::after { content: " ▼"; font-size: .7em; }
     .hist-cab .ord.on.asc::after { content: " ▲"; }
+    .hist .com-ficha { cursor: pointer; }
+    .hist .com-ficha:hover, .hist .com-ficha.aberta { border-color: var(--acento); }
+    .hist .eu .c-nome, .hist li.eu .nome { color: var(--acento); }
+    .hist-lista li.hist-ficha, .m-corpo .hist-ficha { display: block; padding: 0; border: 0; background: none; cursor: default; }
+    .m-corpo .hist-ficha { margin-top: .25rem; }
+    .hist-lado { align-self: start; }
     .hist-m { display: none; }
     @@media (max-width: 899px) {
-        .hist { height: var(--hist-h); display: flex; flex-direction: column; overflow: hidden; padding: .6rem .8rem; max-width: 100%; }
-        .hist-d, .hist-corpo { display: none !important; }
+        .hist-corpo { display: none !important; }
         .hist > .hist-m { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: .6rem; }
         .hist-m > * { flex: none; }
         .m-voltar { color: #3ee0a8; text-decoration: none; font-size: .85rem; font-weight: 600; }

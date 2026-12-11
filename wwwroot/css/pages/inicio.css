@@ -1,0 +1,320 @@
+/* Início mesclado com o do Rivvals (Pages/Home.razor): a faixa da rodada e os ladrilhos.
+   O campo (Meu elenco), o Meu jogador e a Torcida continuam com o visual de home.css. */
+
+/* ----- faixa da rodada ----- */
+.ini-faixa {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    padding: .7rem .9rem;
+    margin-bottom: 1rem;
+    border-radius: 14px;
+    border: 1px solid rgba(25,201,138,.4);
+    background: linear-gradient(90deg, rgba(25,201,138,.16), rgba(25,201,138,.04));
+}
+
+    .ini-faixa.urgente {
+        border-color: rgba(245,197,24,.5);
+        background: linear-gradient(90deg, rgba(245,197,24,.18), rgba(245,197,24,.04));
+    }
+
+    .ini-faixa.fechado {
+        border-color: rgba(255,255,255,.12);
+        background: rgba(255,255,255,.04);
+    }
+
+.ini-faixa-ico {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: 50%;
+    background: rgba(25,201,138,.18);
+    color: var(--acento);
+}
+
+.ini-faixa.urgente .ini-faixa-ico {
+    background: rgba(245,197,24,.18);
+    color: var(--amarelo);
+}
+
+.ini-faixa.fechado .ini-faixa-ico {
+    background: rgba(255,255,255,.08);
+    color: var(--suave);
+}
+
+.ini-faixa-texto {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+    .ini-faixa-texto small {
+        color: var(--suave);
+        font-size: .8rem;
+    }
+
+.ini-faixa-botao {
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding-inline: 1rem;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+/* ----- colunas ----- */
+.ini-col {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.ini-par {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* ----- ladrilhos ----- */
+.ini-tile {
+    margin: 0;
+    padding: .9rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    min-width: 0;
+}
+
+.ini-rotulo {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    margin: 0;
+    font-size: .74rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--suave);
+}
+
+    .ini-rotulo .icone-ui, .ini-rotulo svg {
+        color: var(--acento);
+    }
+
+.ini-grande {
+    font-size: 1.7rem;
+    line-height: 1;
+}
+
+.ini-tile .dash-link {
+    align-self: flex-start;
+    margin-top: auto;
+}
+
+/* Seu time */
+.ini-time-linha {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+}
+
+.ini-time-quem {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+    .ini-time-quem strong {
+        font-size: 1.1rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .ini-time-quem .suave {
+        font-size: .85rem;
+    }
+
+    .ini-time-quem .home-var {
+        font-size: .78rem;
+        margin-left: .25rem;
+    }
+
+.ini-numeros {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .5rem;
+    margin: 0;
+}
+
+    .ini-numeros div {
+        text-align: center;
+        padding: .45rem .3rem;
+        border-radius: 10px;
+        background: rgba(255,255,255,.04);
+    }
+
+    .ini-numeros dt {
+        font-size: .72rem;
+        color: var(--suave);
+        text-transform: uppercase;
+        letter-spacing: .04em;
+    }
+
+    .ini-numeros dd {
+        margin: .1rem 0 0;
+        font-size: 1.25rem;
+        font-weight: 800;
+    }
+
+.ini-craque, .ini-artilheiro {
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    margin: 0;
+    font-size: .85rem;
+}
+
+    .ini-craque strong, .ini-artilheiro strong {
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+
+/* Sua posição */
+.ini-posicao-topo {
+    display: flex;
+    align-items: baseline;
+    gap: .4rem;
+}
+
+.ini-top {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+    .ini-top li {
+        display: grid;
+        grid-template-columns: 1.1rem auto 1fr auto;
+        align-items: center;
+        gap: .45rem;
+        font-size: .85rem;
+        padding: .15rem .3rem;
+        border-radius: 8px;
+    }
+
+        .ini-top li.eu {
+            background: rgba(25,201,138,.12);
+            color: var(--acento);
+            font-weight: 700;
+        }
+
+.ini-top-pos {
+    color: var(--suave);
+    font-weight: 700;
+}
+
+.ini-top-nome {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ini-top-pts {
+    color: var(--suave);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Último jogo */
+.ini-placar {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+    font-size: 1.9rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+    .ini-placar .t-v { color: #ef5350; }
+    .ini-placar .t-a { color: var(--amarelo); }
+    .ini-placar .suave { font-size: 1.1rem; }
+
+.ini-jogo-quando {
+    font-size: .82rem;
+}
+
+/* Meu jogador: a linha do último jogo */
+.meu-atleta-ultimo {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: .82rem;
+}
+
+    .meu-atleta-ultimo span {
+        color: var(--suave);
+    }
+
+/* ----- computador ----- */
+@media (min-width: 900px) {
+    /* o campo divide a altura com o ladrilho Seu time */
+    .dash.ini .dash-campo .campo-cena {
+        --altura: max(320px, calc(100dvh - 30rem));
+    }
+}
+
+/* ----- celular e tablet: uma coluna, nesta ordem ----- */
+@media (max-width: 1099px) {
+    .dash.ini {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 1rem;
+    }
+
+    .dash.ini .ini-col {
+        display: contents;
+    }
+
+    .dash.ini .ini-time { order: 1; }
+    .dash.ini .dash-elenco { order: 2; }
+    .dash.ini .ini-par { order: 3; }
+    .dash.ini .meu-atleta { order: 4; }
+    .dash.ini .dash-torcida { order: 5; }
+
+    .ini-par {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .8rem;
+    }
+}
+
+@media (max-width: 899px) {
+    /* home.css escondia a lateral no celular (os números iam no resumo do alto); agora ela aparece em ladrilhos */
+    .dash.ini .ini-lado {
+        display: contents;
+    }
+
+    .ini-faixa {
+        padding: .6rem .7rem;
+        gap: .6rem;
+    }
+
+    .ini-faixa-ico {
+        width: 32px;
+        height: 32px;
+    }
+}
+
+@media (max-width: 380px) {
+    .ini-par {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

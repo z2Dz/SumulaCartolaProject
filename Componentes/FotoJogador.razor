@@ -1,7 +1,12 @@
 @implements IDisposable
 @using SumulaCartolaProject.Servicos
 @inject ServicoZoomFoto Zoom
-@if (!string.IsNullOrWhiteSpace(FotoUrl))
+@if (Silhuetas.EhSilhueta(FotoUrl))
+{
+    @* Silhueta escolhida pelo usuário ou pelo admin (Models/Silhuetas) *@
+    <SilhuetaEscolhida Url="@FotoUrl" Classe="foto" Estilo="@($"width:{Tamanho}px;height:{Tamanho}px")" />
+}
+else if (!string.IsNullOrWhiteSpace(FotoUrl))
 {
   <span style="position:relative;display:inline-block;line-height:0">
     @if (Ampliavel)
@@ -67,7 +72,7 @@ else
 
     private async Task Segurar(PointerEventArgs e)
     {
-        if (e.Button != 0 || string.IsNullOrWhiteSpace(FotoUrl)) return;
+        if (e.Button != 0 || string.IsNullOrWhiteSpace(FotoUrl) || Silhuetas.EhSilhueta(FotoUrl)) return;
         CancelarSegurar();
         suprimirClique = false;
         var cts = segurando = new CancellationTokenSource();
