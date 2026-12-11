@@ -529,3 +529,56 @@
 .rk-personalizacao .home-estadio {
     margin: 0;
 }
+
+/* ===== Meu jogador (conta vinculada a um atleta, migração 0002) ===== */
+.meu-atleta {
+    grid-template-columns: auto 1fr;
+}
+
+.meu-atleta-nome {
+    font-size: 1.15rem;
+}
+
+.meu-atleta-vazio,
+.meu-atleta-numeros,
+.meu-atleta-ved {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.meu-atleta-numeros {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: .4rem;
+}
+
+    .meu-atleta-numeros div {
+        text-align: center;
+        padding: .45rem .2rem;
+        border-radius: 10px;
+        background: rgba(255,255,255,.06);
+    }
+
+    .meu-atleta-numeros dt {
+        font-size: .7rem;
+        opacity: .7;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+    }
+
+    .meu-atleta-numeros dd {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 800;
+    }
+
+.meu-atleta-ved {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    font-size: .85rem;
+}
+
+    .meu-atleta-ved .v { color: #19c98a; font-weight: 700; }
+    .meu-atleta-ved .e { opacity: .8; font-weight: 700; }
+    .meu-atleta-ved .d { color: #ff6b6b; font-weight: 700; }

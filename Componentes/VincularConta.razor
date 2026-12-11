@@ -1,0 +1,94 @@
+@inject ServicoSumula Servico
+
+@* Liga (ou desliga) a conta de um usuário a um atleta. Só o admin abre esta janela. *@
+<div class="previa-fundo" @onclick="Fechar">
+    <div class="previa vinc" role="dialog" aria-modal="true" aria-label="Vincular conta a @Atleta.Nome" @onclick:stopPropagation="true">
+        <div class="previa-topo">
+            <h3>Conta de @Atleta.Nome</h3>
+            <button type="button" class="adm-icone" @onclick="Fechar" aria-label="Fechar">✕</button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(erro)) { <p class="erro">@erro</p> }
+
+        @if (Atual is { } atual)
+        {
+            <div class="vinc-atual">
+                <IconeUi Nome="usuario" Tamanho="20" />
+                <span>Vinculado a <strong>@@@atual.NomeUsuario</strong> · @atual.NomeTime</span>
+                <button type="button" class="botao-sec" disabled="@salvando" @onclick="() => Salvar(null)">Desvincular</button>
+            </div>
+        }
+        else
+        {
+            <p class="suave">Escolha a conta do usuário que é este atleta. Ele passa a ver os próprios números no Início.</p>
+        }
+
+        <div class="chg2-busca">
+            <IconeUi Nome="lupa" Tamanho="20" />
+            <input type="search" placeholder="Buscar pelo usuário ou time…" @bind="busca" @bind:event="oninput" />
+        </div>
+
+        <ul class="vinc-lista chg-rola">
+            @foreach (var c in Filtradas)
+            {
+                var conta = c;
+                var ehDeste = conta.AtletaId == Atleta.Id;
+                var deOutro = conta.AtletaId is not null && !ehDeste;
+                <li @key="conta.Id">
+                    <button type="button" class="vinc-item @(ehDeste ? "on" : "")" disabled="@(salvando || deOutro || ehDeste)"
+                            @onclick="() => Salvar(conta.Id)">
+                        <span class="vinc-nome">
+                            <strong>@@@conta.NomeUsuario</strong>
+                            <small>@conta.NomeTime</small>
+                        </span>
+                        @if (ehDeste) { <span class="vinc-tag on">Este atleta</span> }
+                        else if (deOutro) { <span class="vinc-tag">@conta.AtletaNome</span> }
+                        else { <IconeUi Nome="seta" Tamanho="18" /> }
+                    </button>
+                </li>
+            }
+            @if (Filtradas.Count == 0)
+            {
+                <li class="suave">Nenhuma conta encontrada.</li>
+            }
+        </ul>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AtletaResumo Atleta { get; set; } = default!;
+    [Parameter, EditorRequired] public List<ContaUsuario> Contas { get; set; } = new();
+    /// <summary>Chamado depois de gravar: a conta vinculada, ou null se desvinculou.</summary>
+    [Parameter] public EventCallback<Guid?> OnSalvo { get; set; }
+    [Parameter] public EventCallback OnFechar { get; set; }
+
+    private string busca = "";
+    private bool salvando;
+    private string? erro;
+
+    private ContaUsuario? Atual => Contas.FirstOrDefault(c => c.AtletaId == Atleta.Id);
+
+    // Livres primeiro, depois as que já são de outro atleta
+    private List<ContaUsuario> Filtradas => Contas
+        .Where(c => string.IsNullOrWhiteSpace(busca)
+                    || c.NomeUsuario.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || c.NomeTime.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase))
+        .OrderBy(c => c.AtletaId is not null && c.AtletaId != Atleta.Id)
+        .ThenBy(c => c.NomeUsuario, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
+    private async Task Salvar(Guid? usuarioId)
+    {
+        erro = null;
+        salvando = true;
+        try
+        {
+            await Servico.VincularContaAsync(Atleta.Id, usuarioId);
+            await OnSalvo.InvokeAsync(usuarioId);
+        }
+        catch (ErroAdminException ex) { erro = ex.Message; }
+        salvando = false;
+    }
+
+    private Task Fechar() => OnFechar.InvokeAsync();
+}

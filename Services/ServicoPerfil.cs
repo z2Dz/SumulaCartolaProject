@@ -61,6 +61,40 @@ public class ServicoPerfil
         _provedor.Atualizar();   // recarrega o perfil para o cabeçalho mostrar o novo escudo
     }
 
+    /// <summary>
+    /// Atleta vinculado à conta logada, com os números das partidas finalizadas (função meu_atleta, migração 0002).
+    /// Devolve null se a conta não tem atleta ou se a migração ainda não foi aplicada.
+    /// </summary>
+    public async Task<MeuAtleta?> MeuAtletaAsync()
+    {
+        JObject? t;
+        try
+        {
+            var resp = await _supabase.Rpc("meu_atleta", new Dictionary<string, object>());
+            t = JToken.Parse(string.IsNullOrWhiteSpace(resp?.Content) ? "null" : resp!.Content!) as JObject;
+        }
+        catch { return null; }
+        if (t is null) return null;
+
+        var tot = t["totais"] as JObject ?? new JObject();
+        int N(string chave) => tot[chave]?.Type is JTokenType.Integer or JTokenType.Float ? (int)tot[chave]! : 0;
+
+        return new MeuAtleta
+        {
+            Id = Guid.Parse((string)t["id"]!),
+            Nome = (string?)t["nome"] ?? "",
+            FotoUrl = t["foto_url"]?.Type == JTokenType.Null ? null : (string?)t["foto_url"],
+            Posicoes = (t["posicoes"] as JArray ?? new JArray())
+                .Select(x => PosicoesAtleta.Sigla((string?)x)).Where(s => s != "").Distinct().ToList(),
+            Totais = new TotaisAtleta
+            {
+                Jogos = N("jogos"), Vitorias = N("vitorias"), Empates = N("empates"), Derrotas = N("derrotas"),
+                Gols = N("gols"), Assistencias = N("assistencias"), Desarmes = N("desarmes"), Defesas = N("defesas"),
+                Amarelos = N("amarelos"), Azuis = N("azuis"), Vermelhos = N("vermelhos")
+            }
+        };
+    }
+
     /// <summary>Troca o nome do time do usuário logado (função salvar_nome_time, migração 05).</summary>
     public async Task SalvarNomeTimeAsync(string nome)
     {

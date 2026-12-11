@@ -1,9 +1,10 @@
-@page "/"
+﻿@page "/"
 @attribute [Authorize]
 @inject ProvedorEstadoAutenticacao Provedor
 @inject ServicoMercado Mercado
 @inject ServicoEscalacao Escalacoes
 @inject ServicoTorcida Torcidas
+@inject ServicoPerfil Perfis
 @inject NavigationManager Nav
 
 <PageTitle>Início · Cartola dos Amigos</PageTitle>
@@ -86,6 +87,38 @@
 
         @* ===== cartões da direita (embaixo no celular) ===== *@
         <aside class="dash-lado">
+            @if (meuAtleta is { } eu)
+            {
+                <article class="cartao dash-card meu-atleta" aria-label="Meu jogador">
+                    <FotoJogador Nome="@eu.Nome" FotoUrl="@eu.FotoUrl" Posicoes="@eu.Posicoes" Tamanho="64" />
+                    <div class="dash-corpo">
+                        <h3>Meu jogador</h3>
+                        <strong class="meu-atleta-nome">@eu.Nome</strong>
+                        <span class="suave">@string.Join(" · ", eu.Posicoes)</span>
+                    </div>
+                    @if (eu.Totais.Jogos == 0)
+                    {
+                        <p class="suave meu-atleta-vazio">Ainda sem partidas finalizadas.</p>
+                    }
+                    else
+                    {
+                        <dl class="meu-atleta-numeros">
+                            <div><dt>Jogos</dt><dd>@eu.Totais.Jogos</dd></div>
+                            <div><dt>Gols</dt><dd>@eu.Totais.Gols</dd></div>
+                            <div><dt>Assist.</dt><dd>@eu.Totais.Assistencias</dd></div>
+                            <div><dt>Aproveit.</dt><dd>@eu.Totais.Aproveitamento%</dd></div>
+                        </dl>
+                        <p class="meu-atleta-ved">
+                            <span class="v">@eu.Totais.Vitorias V</span>
+                            <span class="e">@eu.Totais.Empates E</span>
+                            <span class="d">@eu.Totais.Derrotas D</span>
+                            @if (eu.Totais.Desarmes > 0) { <span>· @eu.Totais.Desarmes desarmes</span> }
+                            @if (eu.Totais.Defesas > 0) { <span>· @eu.Totais.Defesas defesas</span> }
+                        </p>
+                    }
+                </article>
+            }
+
             <article class="cartao dash-card">
                 <span class="dash-ico moeda"><IconeUi Nome="moedas" Tamanho="26" /></span>
                 <div class="dash-corpo">
@@ -166,6 +199,7 @@
     private bool TemFaixa => Clube.TemFaixa() && Torc >= Torcida.MinTextos;
     private bool carregando = true;
     private string? erro;
+    private MeuAtleta? meuAtleta;
 
     protected override async Task OnInitializedAsync()
     {
@@ -188,9 +222,11 @@
             var tarefaElenco = Mercado.ObterElencoAsync();
             var tarefaSalva = Escalacoes.UltimaAsync();
             var tarefaTorcida = CarregarTorcida();
+            var tarefaMeuAtleta = Perfis.MeuAtletaAsync();   // null se a conta não tem jogador (ou sem a migração 0002)
             var elenco = await tarefaElenco;
             var salva = await tarefaSalva;
             await tarefaTorcida;
+            meuAtleta = await tarefaMeuAtleta;
             try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }   // sem a migração 32 a Home continua funcionando
             Montar(salva, elenco);
         }

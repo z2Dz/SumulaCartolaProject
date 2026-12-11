@@ -154,7 +154,7 @@ public class ServicoMercado(Supabase.Client supabase)
     /// </summary>
     private static string Setor(string? posicao)
     {
-        var siglas = (posicao ?? "").Split('/', ',', ' ', StringSplitOptions.RemoveEmptyEntries)
+        var siglas = (posicao ?? "").Split(new[] { '/', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(x => PosicoesAtleta.Sigla(x)).ToHashSet();
         if (siglas.Overlaps(new[] { "GOL", "LAT", "ZAG" })) return "DF";
         if (siglas.Contains("MEI")) return "MC";

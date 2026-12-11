@@ -332,6 +332,25 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
             }).ToList()
         });
 
+    // ----- Vínculo conta ↔ atleta (migração 0002) -----
+    public async Task<List<ContaUsuario>> ListarContasAsync() =>
+        (await ChamarArrayAsync("admin_contas")).Select(t => new ContaUsuario
+        {
+            Id = Guid.Parse((string)t["id"]!),
+            NomeUsuario = (string?)t["nome_usuario"] ?? "",
+            NomeTime = (string?)t["nome_time"] ?? "",
+            AtletaId = Guid.TryParse((string?)t["atleta_id"], out var a) ? a : null,
+            AtletaNome = t["atleta_nome"]?.Type == JTokenType.Null ? null : (string?)t["atleta_nome"]
+        }).ToList();
+
+    /// <summary>Liga a conta ao atleta. Conta nula desvincula.</summary>
+    public Task VincularContaAsync(Guid atletaId, Guid? usuarioId) =>
+        ChamarAsync("vincular_conta_atleta", new()
+        {
+            ["p_atleta"] = atletaId,
+            ["p_usuario"] = usuarioId!   // null vira JSON null: desvincula
+        });
+
     // ----- Infra -----
     private static T LerAtleta<T>(JToken t) where T : AtletaResumo, new() => new()
     {
