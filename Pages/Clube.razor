@@ -1,53 +1,227 @@
+﻿@page "/perfil"
 @page "/clube"
 @attribute [Authorize]
 @inject ServicoTorcida Torcidas
 @inject ProvedorEstadoAutenticacao Provedor
+@inject ServicoPerfil Perfis
+@inject ServicoHistorico Historico
+@inject ServicoTemporada Temporada
+@inject ServicoEstatisticas Estatisticas
+@inject NavigationManager Nav
 
-<PageTitle>Meu clube · Cartola dos Amigos</PageTitle>
+@*
+    O PERFIL (era "Meu clube"; /clube continua abrindo aqui): a casa da pessoa no app, em duas abas.
+      EU: o atleta da pelada ligado à conta (o admin vincula em Atletas). A mesma ficha da aba Gols
+        (Componentes/FichaDoAtleta): números da temporada, a história, os jogos com súmula (radar, lances) e os
+        gols ano a ano; o ano se troca nos botões de cima ou tocando num ano. A silhueta se escolhe no lápis da foto.
+        Sem vínculo, a aba explica como ligar.
+      MEU CLUBE: o time do Cartola. A torcida e o nível, três números, a PRÓXIMA recompensa em destaque, a torcida
+        rodada a rodada (gráfico, com a tabela em "Ver as rodadas"), a TRILHA de recompensas em ordem de nível
+        (cada uma abre a prévia de antes), as conquistas como medalhas (com o quanto falta) e os atalhos para editar.
+*@
 
-<div class="pagina clube">
-    <div class="clube-rolagem">
-    @if (carregando)
+<PageTitle>Perfil · Cartola dos Amigos</PageTitle>
+
+<div class="pagina clube perfil">
+    @* ===== o topo: quem é ===== *@
+    @* Na aba Eu, com atleta ligado, quem aparece é a CARTA (logo abaixo); o topo fica para o Meu clube. *@
+    <header class="pf-topo @(aba == "eu" && meu is not null && !carregandoEu ? "pf-topo-oculto" : "")">
+        <span class="pf-foto">
+            @if (meu is not null)
+            {
+                <FotoJogador Nome="@meu.Nome" FotoUrl="@meu.FotoUrl" Posicoes="@meu.Posicoes" Tamanho="76" />
+                @if (string.IsNullOrWhiteSpace(meu.FotoUrl) || Silhuetas.EhSilhueta(meu.FotoUrl))
+                {
+                    <button type="button" class="pf-lapis" title="Escolher silhueta" aria-label="Escolher silhueta"
+                            @onclick="() => { erroSilhueta = null; escolhendoSilhueta = true; }">
+                        <IconeUi Nome="lapis" Tamanho="14" />
+                    </button>
+                }
+                <span class="pf-escudo-mini" aria-hidden="true"><Escudo Config="Provedor.Perfil?.Escudo" Tamanho="30" /></span>
+            }
+            else
+            {
+                <Escudo Config="Provedor.Perfil?.Escudo" Tamanho="76" />
+            }
+        </span>
+        <div class="pf-quem">
+            <h1>@(meu?.Nome ?? (string.IsNullOrWhiteSpace(nomeTime) ? "Meu perfil" : nomeTime))</h1>
+            <p class="suave">@(string.IsNullOrWhiteSpace(nomeTime) ? "" : nomeTime)@(string.IsNullOrWhiteSpace(usuario) ? "" : $" · @{usuario}")</p>
+            @if (meu is not null)
+            {
+                <div class="ficha-etiquetas">
+                    @foreach (var p in meu.Posicoes)
+                    {
+                        <span class="ficha-etiqueta">@p</span>
+                    }
+                    @if (MinhaNota is { } nota)
+                    {
+                        <span class="ficha-etiqueta geral" title="Média das notas do radar">Nota @nota</span>
+                    }
+                </div>
+            }
+        </div>
+    </header>
+
+    <nav class="est-abas pf-abas" role="tablist" aria-label="Perfil">
+        <button type="button" role="tab" aria-selected="@(aba == "eu")" class="@(aba == "eu" ? "on" : "")" @onclick='() => aba = "eu"'>Eu</button>
+        <button type="button" role="tab" aria-selected="@(aba == "clube")" class="@(aba == "clube" ? "on" : "")" @onclick='() => aba = "clube"'>Meu clube</button>
+    </nav>
+
+    @if (aba == "eu")
     {
-        <h1 class="clube-titulo">Meu clube</h1>
-        <p class="suave centro">Carregando…</p>
+        @AbaEu
     }
-    else if (erro is not null && resumo is null)
+    else
     {
-        <h1 class="clube-titulo">Meu clube</h1>
-        <div class="erro" role="alert">@erro <button type="button" class="botao-sec" @onclick="Carregar">Tentar de novo</button></div>
+        @AbaClube
     }
-    else if (resumo is not null)
+</div>
+
+@if (escolhendoSilhueta && meu is not null)
+{
+    <EscolherSilhueta Nome="@meu.Nome" UrlAtual="@meu.FotoUrl" Salvando="salvandoSilhueta" Erro="@erroSilhueta"
+                      OnSalvar="SalvarSilhueta" OnFechar="() => escolhendoSilhueta = false" />
+}
+
+@if (regrasAbertas)
+{
+    <div class="previa-fundo" @onclick="() => regrasAbertas = false">
+        <div class="previa pt-janela" role="dialog" aria-modal="true" aria-label="Como a torcida cresce" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Como a torcida cresce?</h3>
+                <button type="button" class="adm-icone" @onclick="() => regrasAbertas = false" aria-label="Fechar">✕</button>
+            </div>
+            <ul class="pf-regras">
+                <li>Todo time começa com <strong>@Torcida.Fmt(Torcida.Inicial)</strong> torcedores. A torcida só cresce, nunca cai.</li>
+                <li><strong>Estreia:</strong> +@Torcida.Estreia na primeira rodada em que você estiver escalado.</li>
+                <li><strong>Acima da média:</strong> se o time fizer mais pontos que a média das suas rodadas anteriores, ganha (diferença × @Torcida.PorPonto) torcedores, no máximo +@Torcida.TetoRodada por rodada.</li>
+                <li><strong>Sequência:</strong> a cada @Torcida.SequenciaTam rodadas seguidas acima da média, +@Torcida.BonusSequencia.</li>
+                <li><strong>Conquistas</strong> dão torcedores extras uma única vez.</li>
+                <li>A rodada só conta se a escalação foi salva antes do horário da partida. Rodadas em que você não estava escalado são ignoradas.</li>
+                <li>As recompensas são só visuais e não dão vantagem no jogo.</li>
+            </ul>
+        </div>
+    </div>
+}
+
+@code {
+    // ===================================================================== EU
+    private RenderFragment AbaEu => __builder =>
     {
-        <div class="clube-grade">
-        <div class="clube-col">
-        <h1 class="clube-titulo">Meu clube</h1>
-        <div class="clube-col-corpo">
-        @* ===== torcida ===== *@
-        <section class="cartao clube-topo">
+        if (carregandoEu)
+        {
+            <ul class="est-lista" aria-busy="true" aria-label="Carregando">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <li class="est-esqueleto"><span></span><span></span><span></span></li>
+                }
+            </ul>
+            return;
+        }
+        if (meu is null)
+        {
+            <section class="cartao pf-sem-vinculo">
+                <strong>Sua conta ainda não está ligada a um atleta da pelada</strong>
+                <p class="suave">Peça ao admin para ligar a sua conta ao seu atleta (Administração › Atletas). Aí aparecem aqui os seus gols, a sua história desde 2008 e os seus números nas súmulas.</p>
+                <button type="button" class="botao-sec" @onclick='() => aba = "clube"'>Ver meu clube</button>
+            </section>
+            return;
+        }
+        if (erroEu is not null)
+        {
+            <div class="erro" role="alert">@erroEu <button type="button" class="botao-sec" @onclick="CarregarEu">Tentar de novo</button></div>
+        }
+
+        var minhaEst = tela?.Atletas.FirstOrDefault(a => a.AtletaId == meu.Id);
+        var notas = minhaEst is not null && tela is not null ? AtributosDoAtleta.Do(tela, minhaEst) : null;
+        var anos = AnosDoAtleta;
+
+        @* A CARTA DE JOGADOR (do Rivvals) à esquerda no computador, em cima no celular; a ficha ao lado. *@
+        <div class="pf-eu">
+            <aside class="pf-eu-carta">
+                <CartaDoJogador Nome="@meu.Nome" FotoUrl="@meu.FotoUrl" Posicoes="meu.Posicoes" Notas="notas"
+                                Escudo="Provedor.Perfil?.Escudo" Numeros="NumerosDaCarta">
+                    @if (string.IsNullOrWhiteSpace(meu.FotoUrl) || Silhuetas.EhSilhueta(meu.FotoUrl))
+                    {
+                        <button type="button" class="cj-link" @onclick="() => { erroSilhueta = null; escolhendoSilhueta = true; }">Escolher silhueta</button>
+                    }
+                    <button type="button" class="cj-link" @onclick='() => aba = "clube"'>Meu clube</button>
+                </CartaDoJogador>
+                @if (notas is null)
+                {
+                    <p class="suave pf-eu-nota">As notas da carta saem dos jogos marcados lance a lance na súmula do app@(anoSel == 0 ? "" : $" em {anoSel}").</p>
+                }
+            </aside>
+            <div class="pf-eu-ficha">
+            @if (anos.Count > 0)
+            {
+                <div class="est-anos" role="group" aria-label="Temporada">
+                    <button type="button" class="@(anoSel == 0 ? "on" : "")" aria-pressed="@(anoSel == 0)" @onclick="() => TrocarAno(0)">Geral</button>
+                    @foreach (var a in anos)
+                    {
+                        var esteAno = a;
+                        <button type="button" class="@(anoSel == esteAno ? "on" : "")" aria-pressed="@(anoSel == esteAno)" @onclick="() => TrocarAno(esteAno)">@esteAno</button>
+                    }
+                </div>
+            }
+
+            <FichaDoAtleta Dados="MinhaFicha" Tela="tela" JogadoresHist="jogadoresHist" GolsHist="golsHist" Ano="anoSel"
+                           Logado="true" OnTrocarAno="TrocarAno" MostrarCabeca="false" />
+
+                <a class="pf-link" href="estatisticas">Ver a tabela de gols da pelada ›</a>
+            </div>
+        </div>
+    };
+
+    // ===================================================================== MEU CLUBE
+    private RenderFragment AbaClube => __builder =>
+    {
+        if (carregando)
+        {
+            <p class="suave centro">Carregando…</p>
+            return;
+        }
+        if (erro is not null && resumo is null)
+        {
+            <div class="erro" role="alert">@erro <button type="button" class="botao-sec" @onclick="Carregar">Tentar de novo</button></div>
+            return;
+        }
+        if (resumo is null) return;
+
+        var proxima = Proxima;
+        <div class="pf-clube">
+        <div class="pf-col">
+
+        @* ----- a torcida ----- *@
+        <section class="cartao clube-topo pf-clube-topo">
             <Escudo Config="Provedor.Perfil?.Escudo" Tamanho="84" Coroa="@(atual.Coroa && Torc >= Torcida.MinCoroa)"
                     Estrelas="@(Torc >= Torcida.MinCoroa ? atual.Estrelas : 0)" Dourado="@(Torc >= Torcida.MinDourado)" />
             <div class="clube-topo-info">
-                <small class="suave">Nível @Torcida.Numero(Torc) · @Torcida.Atual(Torc).Nome</small>
+                <strong class="pf-nome-clube">@(string.IsNullOrWhiteSpace(nomeTime) ? "Meu clube" : nomeTime)</strong>
+                <small class="suave">@(string.IsNullOrWhiteSpace(atual.Apelido) || Torc < Torcida.MinTextos ? "" : $"“{atual.Apelido}” · ")Nível @Torcida.Numero(Torc) · @Torcida.Atual(Torc).Nome</small>
                 <strong class="clube-torcida">@Torcida.Fmt(Torc) torcedores</strong>
                 <div class="barra-nivel"><span style="width:@(Torcida.Progresso(Torc))%"></span></div>
-                @if (Torcida.Proximo(Torc) is { } prox)
-                {
-                    <small class="suave">Faltam @Torcida.Fmt(prox.Minimo - Torc) para o próximo nível</small>
-                }
-                else
-                {
-                    <small class="suave">Nível máximo alcançado.</small>
-                }
+                <span class="pf-linha-nivel">
+                    @if (Torcida.Proximo(Torc) is { } prox)
+                    {
+                        <small class="suave">Faltam @Torcida.Fmt(prox.Minimo - Torc) para o próximo nível</small>
+                    }
+                    else
+                    {
+                        <small class="suave">Nível máximo alcançado.</small>
+                    }
+                    @if (resumo.Ultima is { Ganho: > 0 } ult)
+                    {
+                        <span class="pf-ganho">+@Torcida.Fmt(ult.Ganho) na última rodada</span>
+                    }
+                </span>
             </div>
+            <button type="button" class="pf-ajuda" title="Como a torcida cresce?" aria-label="Como a torcida cresce?" @onclick="() => regrasAbertas = true">?</button>
         </section>
 
-        @* ===== resumo em números ===== *@
-        <section class="clube-resumo" aria-label="Resumo do clube">
-            <div class="clube-stat">
-                <strong>@Torcida.Fmt(Torc - Torcida.Inicial)</strong>
-                <small>torcedores conquistados</small>
-            </div>
+        @* ----- três números ----- *@
+        <section class="clube-resumo pf-numeros" aria-label="Resumo do clube">
             <div class="clube-stat">
                 <strong>@resumo.Rodadas.Count</strong>
                 <small>@(resumo.Rodadas.Count == 1 ? "rodada contada" : "rodadas contadas")</small>
@@ -57,262 +231,305 @@
                 <small>melhor pontuação</small>
             </div>
             <div class="clube-stat">
-                <strong>@(resumo.Rodadas.Count > 0 ? "+" + Torcida.Fmt(resumo.Rodadas.Max(r => r.Ganho)) : "—")</strong>
-                <small>maior ganho numa rodada</small>
-            </div>
-            <div class="clube-stat clube-stat-larga">
-                <strong>@Torcida.Conquistas.Count(c => resumo.Conquistas.Contains(c.Chave)) de @Torcida.Conquistas.Count()</strong>
-                <small>conquistas desbloqueadas</small>
+                <strong>@Torcida.Conquistas.Count(c => resumo.Conquistas.Contains(c.Chave)) de @Torcida.Conquistas.Count</strong>
+                <small>conquistas</small>
             </div>
         </section>
 
-        <details class="cartao regras-valor">
-            <summary>Como a torcida cresce?</summary>
-            <ul>
-                <li>Todo time começa com <strong>@Torcida.Fmt(Torcida.Inicial)</strong> torcedores. A torcida só cresce, nunca cai.</li>
-                <li><strong>Estreia:</strong> +@Torcida.Estreia na primeira rodada em que você estiver escalado.</li>
-                <li><strong>Acima da média:</strong> se o time fizer mais pontos que a média das suas rodadas anteriores, ganha (diferença × @Torcida.PorPonto) torcedores, no máximo +@Torcida.TetoRodada por rodada.</li>
-                <li><strong>Sequência:</strong> a cada @Torcida.SequenciaTam rodadas seguidas acima da média, +@Torcida.BonusSequencia.</li>
-                <li><strong>Conquistas</strong> dão torcedores extras uma única vez.</li>
-                <li>A rodada só conta se a escalação foi salva antes do horário da partida. Rodadas em que você não estava escalado são ignoradas.</li>
-                <li>As recompensas são só visuais e não dão vantagem no jogo.</li>
-            </ul>
-        </details>
+        @* ----- a próxima recompensa ----- *@
+        @if (proxima is { } px)
+        {
+            <section class="cartao pf-proxima">
+                <span class="pf-proxima-rotulo">Próxima recompensa</span>
+                <div class="pf-proxima-linha">
+                    <strong>@px.Titulo</strong>
+                    <span class="suave">faltam @Torcida.Fmt(px.Minimo - Torc)</span>
+                </div>
+                <div class="barra-nivel"><span style="width:@(Math.Clamp(Torc * 100 / Math.Max(px.Minimo, 1), 0, 100))%"></span></div>
+                <p class="suave">@px.Descricao</p>
+                <button type="button" class="pf-link-botao" @onclick="() => aberto = px.Chave">Ver a prévia na trilha ›</button>
+            </section>
+        }
 
-        @* ===== histórico e conquistas ===== *@
-        <section class="cartao">
+        @* ----- a torcida rodada a rodada ----- *@
+        <section class="cartao pf-grafico-bloco">
+            <h3>Torcida por rodada</h3>
+            @if (resumo.Rodadas.Count < 2)
+            {
+                <p class="suave">@(resumo.Rodadas.Count == 0 ? "Nenhuma rodada contada ainda. Salve uma escalação antes da próxima partida." : "O gráfico aparece a partir da segunda rodada.")</p>
+            }
+            else
+            {
+                @Grafico
+            }
+            @if (resumo.Rodadas.Count > 0)
+            {
+                <details class="pf-rodadas">
+                    <summary>Ver as rodadas</summary>
+                    <div class="rolagem-x">
+                        <table class="tabela-torcida">
+                            <thead><tr><th>Rodada</th><th>Pontos</th><th>Média ant.</th><th>Ganho</th><th>Torcida</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in resumo.Rodadas.AsEnumerable().Reverse().Take(10))
+                                {
+                                    <tr>
+                                        <td>@(r.NumeroRodada?.ToString() ?? r.Ordem.ToString())</td>
+                                        <td>@Formato.Pontos(r.Pontos)</td>
+                                        <td>@(r.MediaAnterior is { } m ? Formato.Media(m) : "—")</td>
+                                        <td class="@(r.Ganho > 0 ? "ganho" : "")">
+                                            @(r.Ganho > 0 ? "+" + Torcida.Fmt(r.Ganho) : "0")
+                                            @if (r.BonusSequencia > 0) { <small> (seq. +@r.BonusSequencia)</small> }
+                                            @if (r.Conquistas.Count > 0) { <small> (@string.Join(", ", r.Conquistas.Select(k => Torcida.Conquista(k)?.Nome ?? k)))</small> }
+                                        </td>
+                                        <td>@Torcida.Fmt(r.TorcidaTotal)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+        </section>
+
+        @* ----- conquistas: medalhas ----- *@
+        <section class="cartao pf-conquistas">
             <h3>Conquistas</h3>
-            <div class="conquistas">
+            <div class="medalhas">
                 @foreach (var c in Torcida.Conquistas)
                 {
                     var ganha = resumo.Conquistas.Contains(c.Chave);
-                    <div class="conquista @(ganha ? "ganha" : "")" aria-label="@(ganha ? c.Nome + ", conquistada" : c.Nome)">
-                        @if (ganha) { <span class="conquista-ok" aria-hidden="true">✓</span> }
+                    var (feito, meta) = ProgressoConquista(c.Chave);
+                    <div class="medalha @(ganha ? "ganha" : "")" aria-label="@(ganha ? c.Nome + ", conquistada" : $"{c.Nome}: {feito} de {meta}")">
+                        <span class="medalha-ico"><IconeUi Nome="@IconeConquista(c.Chave)" Tamanho="22" /></span>
                         <strong>@c.Nome</strong>
                         <small>@c.Descricao</small>
-                        <span>@(ganha ? "✓ Conquistada · +" + c.Bonus + " torcedores" : "+" + c.Bonus + " torcedores")</span>
+                        @if (ganha)
+                        {
+                            <span class="medalha-ok">✓ +@c.Bonus torcedores</span>
+                        }
+                        else
+                        {
+                            <span class="medalha-barra"><span style="width:@(meta == 0 ? 0 : Math.Min(100, feito * 100 / meta))%"></span></span>
+                            <span class="medalha-falta">@feito de @meta · +@c.Bonus</span>
+                        }
                     </div>
                 }
             </div>
         </section>
 
-        <section class="cartao">
-            <h3>Últimas rodadas</h3>
-            @if (resumo.Rodadas.Count == 0)
-            {
-                <p class="suave">Nenhuma rodada contada ainda. Salve uma escalação antes da próxima partida.</p>
-            }
-            else
-            {
-                <div class="rolagem-x">
-                    <table class="tabela-torcida">
-                        <thead><tr><th>Rodada</th><th>Pontos</th><th>Média ant.</th><th>Ganho</th><th>Torcida</th></tr></thead>
-                        <tbody>
-                            @foreach (var r in resumo.Rodadas.AsEnumerable().Reverse().Take(10))
-                            {
-                                <tr>
-                                    <td>@(r.NumeroRodada?.ToString() ?? r.Ordem.ToString())</td>
-                                    <td>@Formato.Pontos(r.Pontos)</td>
-                                    <td>@(r.MediaAnterior is { } m ? Formato.Media(m) : "—")</td>
-                                    <td class="@(r.Ganho > 0 ? "ganho" : "")">
-                                        @(r.Ganho > 0 ? "+" + Torcida.Fmt(r.Ganho) : "0")
-                                        @if (r.BonusSequencia > 0) { <small> (seq. +@r.BonusSequencia)</small> }
-                                        @if (r.Conquistas.Count > 0) { <small> (@string.Join(", ", r.Conquistas.Select(k => Torcida.Conquista(k)?.Nome ?? k)))</small> }
-                                    </td>
-                                    <td>@Torcida.Fmt(r.TorcidaTotal)</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
+        @* ----- editar ----- *@
+        <section class="cartao pf-editar">
+            <h3>Editar</h3>
+            <a href="escudo"><IconeUi Nome="lapis" Tamanho="18" /><span><strong>Escudo e nome do clube</strong><small>Forma, cores, símbolo e o nome</small></span><em>›</em></a>
+            <a href="escalar"><IconeUi Nome="campo" Tamanho="18" /><span><strong>Campo, torcida e faixas</strong><small>Ficam no campo, na hora de escalar</small></span><em>›</em></a>
         </section>
-
-        </div>
         </div>
 
-        <div class="clube-col">
-        <h2 class="clube-titulo">Recompensas</h2>
-        <div class="clube-col-corpo">
-        @* Só prévia: aqui se vê o que cada nível libera. A aplicação fica no campo (Escalar) e no editor de escudo. *@
-
-        <section class="cartao grupo @(Torc < Torcida.MinTextos ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="pessoas" Titulo="Torcida organizada" Descricao="Dê um apelido à torcida e pendure até duas faixas nas laterais do campo, com o escudo do time dentro." Torc="Torc" Minimo="Torcida.MinTextos" Aberto='@(aberto == "pessoas")' OnAlternar='() => Alternar("pessoas")' />
-            @if (aberto == "pessoas")
-            {
-                <div class="grupo-corpo">
-                    <ul class="lista-previa">
-                        <li><strong>Apelido da torcida</strong> (ex.: Fiel, Legião), mostrado na Home.</li>
-                        <li><strong>Faixas laterais</strong>: até duas, uma para cada lado do campo, entre 8 modelos, com o escudo do seu time dentro e as cores à sua escolha. Aparecem na Home e no ranking.</li>
-                    </ul>
-                    <div class="prev-faixas">
-                        @foreach (var f in FaixasLaterais.Modelos)
-                        {
-                            <div class="prev-faixa" title="@f.Nome">
-                                <FaixaLateral Modelo="@f.Chave" Cor1="@resumo.Clube.FaixaCor1" Cor2="@resumo.Clube.FaixaCor2" Escudo="Provedor.Perfil?.Escudo" />
-                                <small>@f.Nome</small>
-                            </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
-
-        <section class="cartao grupo @(Torc < Torcida.MinCampo ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="campo" Titulo="Campo" Descricao="Escolha o estilo do gramado e a cor das linhas." Torc="Torc" Minimo="Torcida.MinCampo" Aberto='@(aberto == "campo")' OnAlternar='() => Alternar("campo")' />
-            @if (aberto == "campo")
-            {
-                <div class="grupo-corpo">
-                    <div class="opcoes-linha">
-                        @foreach (var o in ClubeConfig.Campos)
-                        {
-                            <div class="opcao fixa @(atual.Campo == o.Chave ? "sel" : "")">
-                                <span class="amostra-campo campo-@o.Chave"></span>@o.Nome
-                            </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
-
-        <section class="cartao grupo @(Torc < Torcida.MinEscudo ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="escudo" Titulo="Novas formas de escudo" Descricao="Modelos 26 a 38, com coroas e faixas, para o seu escudo." Torc="Torc" Minimo="Torcida.MinEscudo" Aberto='@(aberto == "escudo")' OnAlternar='() => Alternar("escudo")' />
-            @if (aberto == "escudo")
-            {
-                <div class="grupo-corpo">
-                    <p class="suave">Prévia com as cores do seu escudo. Os modelos aparecem no <a href="escudo">editor de escudo</a>.</p>
-                    <div class="prev-formas">
-                        @foreach (var f in EscudoConfig.Formas.Where(f => Torcida.FormaNova(f.Chave)))
-                        {
-                            <div class="prev-forma" title="@f.Nome"><Escudo Config="@ComForma(f.Chave)" Tamanho="46" /><small>@f.Nome.Replace("Modelo ", "")</small></div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
-
-        <section class="cartao grupo @(Torc < Torcida.MinAnimacao ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="escudo" Titulo="Escudo animado" Descricao="Os elementos do escudo ganham movimento: leão respira, lobo uiva, águia bate asas e mais." Torc="Torc" Minimo="Torcida.MinAnimacao" Aberto='@(aberto == "animacao")' OnAlternar='() => Alternar("animacao")' />
-            @if (aberto == "animacao")
-            {
-                <div class="grupo-corpo">
-                    <p class="suave">Veja como cada elemento se mexe. O movimento é ativado no <a href="escudo">editor de escudo</a>, na aba Detalhes.</p>
-                    <div class="prev-anim-grade">
-                        @foreach (var k in AnimacoesEscudo.Mapa.Keys)
-                        {
-                            <PreviaAnimacao Chave="@k" />
-                        }
-                    </div>
-                </div>
-            }
-        </section>
-
-        <section class="cartao grupo @(Torc < Torcida.MinMoldura ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="detalhes" Titulo="Moldura dos cards" Descricao="Molduras especiais para os cards dos jogadores no campo." Torc="Torc" Minimo="Torcida.MinMoldura" Aberto='@(aberto == "detalhes")' OnAlternar='() => Alternar("detalhes")' />
-            @if (aberto == "detalhes")
-            {
-                <div class="grupo-corpo">
-                    <div class="opcoes-linha">
-                        @foreach (var o in ClubeConfig.Molduras)
-                        {
-                            var liberada = Torc >= Torcida.MinDaMoldura(o.Chave) && (Torc >= Torcida.MinMoldura || o.Chave == "nenhuma");
-                            <div class="opcao fixa @(atual.Moldura == o.Chave ? "sel" : "") @(liberada ? "" : "bloq")">
-                                <PreviaMoldura Chave="@o.Chave" />@o.Nome
-                                @if (o.Chave != "nenhuma")
+        <div class="pf-col">
+        @* ----- a trilha de recompensas (em ordem de nível: style order) ----- *@
+        <section class="pf-trilha-bloco">
+            <h3 class="pf-titulo">Trilha de recompensas</h3>
+            <p class="suave pf-sub">Toque numa recompensa para ver a prévia. Elas são aplicadas no editor de escudo e no campo do Escalar.</p>
+            <div class="trilha">
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinTextos)" style="order: @Torcida.MinTextos">
+                    <CabecalhoPersonalizacao Icone="pessoas" Titulo="Torcida organizada" Descricao="Dê um apelido à torcida e pendure até duas faixas nas laterais do campo, com o escudo do time dentro." Torc="Torc" Minimo="Torcida.MinTextos" Aberto='@(aberto == "pessoas")' OnAlternar='() => Alternar("pessoas")' />
+                    @if (aberto == "pessoas")
+                    {
+                        <div class="grupo-corpo">
+                            <ul class="lista-previa">
+                                <li><strong>Apelido da torcida</strong> (ex.: Fiel, Legião), mostrado na Home.</li>
+                                <li><strong>Faixas laterais</strong>: até duas, uma para cada lado do campo, entre 8 modelos, com o escudo do seu time dentro e as cores à sua escolha. Aparecem na Home e no ranking.</li>
+                            </ul>
+                            <div class="prev-faixas">
+                                @foreach (var f in FaixasLaterais.Modelos)
                                 {
-                                    <small class="opcao-min">@(liberada ? "liberada" : $"libera com {Torcida.Fmt(Torcida.MinDaMoldura(o.Chave))}")</small>
+                                    <div class="prev-faixa" title="@f.Nome">
+                                        <FaixaLateral Modelo="@f.Chave" Cor1="@resumo.Clube.FaixaCor1" Cor2="@resumo.Clube.FaixaCor2" Escudo="Provedor.Perfil?.Escudo" />
+                                        <small>@f.Nome</small>
+                                    </div>
                                 }
                             </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
+                        </div>
+                    }
+                </section>
 
-        <section class="cartao grupo @(Torc < Torcida.MinCoroa ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="coroa" Titulo="Escudo e fundo da Home" Descricao="Coroa, estrelas e fundo personalizado na tela inicial." Torc="Torc" Minimo="Torcida.MinCoroa" Aberto='@(aberto == "coroa")' OnAlternar='() => Alternar("coroa")' />
-            @if (aberto == "coroa")
-            {
-                <div class="grupo-corpo">
-                    <Escudo Config="Provedor.Perfil?.Escudo" Tamanho="72" Coroa="true" Estrelas="3" />
-                    <div class="opcoes-linha">
-                        @foreach (var o in ClubeConfig.Fundos)
-                        {
-                            <div class="opcao fixa @(atual.FundoHome == o.Chave ? "sel" : "")">
-                                <span class="amostra-fundo home-fundo-@o.Chave"></span>@o.Nome
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinCampo)" style="order: @Torcida.MinCampo">
+                    <CabecalhoPersonalizacao Icone="campo" Titulo="Campo" Descricao="Escolha o estilo do gramado e a cor das linhas." Torc="Torc" Minimo="Torcida.MinCampo" Aberto='@(aberto == "campo")' OnAlternar='() => Alternar("campo")' />
+                    @if (aberto == "campo")
+                    {
+                        <div class="grupo-corpo">
+                            <div class="opcoes-linha">
+                                @foreach (var o in ClubeConfig.Campos)
+                                {
+                                    <div class="opcao fixa @(atual.Campo == o.Chave ? "sel" : "")">
+                                        <span class="amostra-campo campo-@o.Chave"></span>@o.Nome
+                                    </div>
+                                }
                             </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
+                        </div>
+                    }
+                </section>
 
-        <section class="cartao grupo @(Torc < Torcida.MinCamisa ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="faixas" Titulo="Camisa do time" Descricao="Mostre a camisa do seu clube na Home." Torc="Torc" Minimo="Torcida.MinCamisa" Aberto='@(aberto == "faixas")' OnAlternar='() => Alternar("faixas")' />
-            @if (aberto == "faixas")
-            {
-                <div class="grupo-corpo">
-                    @{ var cam = atual.Camisa; }
-                    <div class="opcoes-linha">
-                        @foreach (var o in CamisaConfig.Padroes)
-                        {
-                            <div class="opcao fixa @(cam?.Padrao == o.Chave ? "sel" : "")">
-                                <Camisa Padrao="@o.Chave" Cor1="@(cam?.Cor1 ?? "#0b7a3e")" Cor2="@(cam?.Cor2 ?? "#f5c518")" Cor3="@(cam?.Cor3 ?? "#ffffff")" Tamanho="64" />@o.Nome
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinEscudo)" style="order: @Torcida.MinEscudo">
+                    <CabecalhoPersonalizacao Icone="escudo" Titulo="Novas formas de escudo" Descricao="Modelos 26 a 38, com coroas e faixas, para o seu escudo." Torc="Torc" Minimo="Torcida.MinEscudo" Aberto='@(aberto == "escudo")' OnAlternar='() => Alternar("escudo")' />
+                    @if (aberto == "escudo")
+                    {
+                        <div class="grupo-corpo">
+                            <p class="suave">Prévia com as cores do seu escudo. Os modelos aparecem no <a href="escudo">editor de escudo</a>.</p>
+                            <div class="prev-formas">
+                                @foreach (var f in EscudoConfig.Formas.Where(f => Torcida.FormaNova(f.Chave)))
+                                {
+                                    <div class="prev-forma" title="@f.Nome"><Escudo Config="@ComForma(f.Chave)" Tamanho="46" /><small>@f.Nome.Replace("Modelo ", "")</small></div>
+                                }
                             </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
+                        </div>
+                    }
+                </section>
 
-        <section class="cartao grupo @(Torc < Torcida.MinMascote ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="estrela" Titulo="Mascote" Descricao="Escolha um mascote para representar o clube." Torc="Torc" Minimo="Torcida.MinMascote" Aberto='@(aberto == "estrela")' OnAlternar='() => Alternar("estrela")' />
-            @if (aberto == "estrela")
-            {
-                <div class="grupo-corpo">
-                    <div class="opcoes-linha">
-                        @foreach (var o in ClubeConfig.Mascotes)
-                        {
-                            <div class="opcao fixa opcao-mascote @(atual.Mascote == o.Chave ? "sel" : "")" title="@o.Nome" aria-label="@o.Nome">
-                                <Mascote Chave="@o.Chave" Cor="@atual.MascoteCor" Tamanho="44" />
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinAnimacao)" style="order: @Torcida.MinAnimacao">
+                    <CabecalhoPersonalizacao Icone="escudo" Titulo="Escudo animado" Descricao="Os elementos do escudo ganham movimento: leão respira, lobo uiva, águia bate asas e mais." Torc="Torc" Minimo="Torcida.MinAnimacao" Aberto='@(aberto == "animacao")' OnAlternar='() => Alternar("animacao")' />
+                    @if (aberto == "animacao")
+                    {
+                        <div class="grupo-corpo">
+                            <p class="suave">Veja como cada elemento se mexe. O movimento é ativado no <a href="escudo">editor de escudo</a>, na aba Detalhes.</p>
+                            <div class="prev-anim-grade">
+                                @foreach (var k in AnimacoesEscudo.Mapa.Keys)
+                                {
+                                    <PreviaAnimacao Chave="@k" />
+                                }
                             </div>
-                        }
-                    </div>
-                </div>
-            }
-        </section>
+                        </div>
+                    }
+                </section>
 
-        <section class="cartao grupo @(Torc < Torcida.MinDourado ? "trancado" : "")">
-            <CabecalhoPersonalizacao Icone="trofeu" Titulo="Lenda da pelada" Descricao="Brilho dourado no escudo, destaque no ranking, um estádio para o seu clube e o nome dele." Torc="Torc" Minimo="Torcida.MinDourado" Aberto='@(aberto == "trofeu")' OnAlternar='() => Alternar("trofeu")' />
-            @if (aberto == "trofeu")
-            {
-                <div class="grupo-corpo">
-                    <p class="suave">Com @Torcida.Fmt(Torcida.MinDourado) torcedores o escudo ganha brilho dourado e o time recebe destaque no ranking. O brilho é automático.</p>
-                    <p class="suave">Seu clube também cresceu tanto que construiu um estádio. Ele vira a moldura do campo na hora de escalar e aparece para os amigos quando olharem a sua escalação no ranking. Toque num modelo para ver como fica:</p>
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinMoldura)" style="order: @Torcida.MinMoldura">
+                    <CabecalhoPersonalizacao Icone="detalhes" Titulo="Moldura dos cards" Descricao="Molduras especiais para os cards dos jogadores no campo." Torc="Torc" Minimo="Torcida.MinMoldura" Aberto='@(aberto == "detalhes")' OnAlternar='() => Alternar("detalhes")' />
+                    @if (aberto == "detalhes")
+                    {
+                        <div class="grupo-corpo">
+                            <div class="opcoes-linha">
+                                @foreach (var o in ClubeConfig.Molduras)
+                                {
+                                    var liberada = Torc >= Torcida.MinDaMoldura(o.Chave) && (Torc >= Torcida.MinMoldura || o.Chave == "nenhuma");
+                                    <div class="opcao fixa @(atual.Moldura == o.Chave ? "sel" : "") @(liberada ? "" : "bloq")">
+                                        <PreviaMoldura Chave="@o.Chave" />@o.Nome
+                                        @if (o.Chave != "nenhuma")
+                                        {
+                                            <small class="opcao-min">@(liberada ? "liberada" : $"libera com {Torcida.Fmt(Torcida.MinDaMoldura(o.Chave))}")</small>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
 
-                    <PreviaEstadio Chave="@prevEstadio" />
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinCoroa)" style="order: @Torcida.MinCoroa">
+                    <CabecalhoPersonalizacao Icone="coroa" Titulo="Escudo e fundo da Home" Descricao="Coroa, estrelas e fundo personalizado na tela inicial." Torc="Torc" Minimo="Torcida.MinCoroa" Aberto='@(aberto == "coroa")' OnAlternar='() => Alternar("coroa")' />
+                    @if (aberto == "coroa")
+                    {
+                        <div class="grupo-corpo">
+                            <Escudo Config="Provedor.Perfil?.Escudo" Tamanho="72" Coroa="true" Estrelas="3" />
+                            <div class="opcoes-linha">
+                                @foreach (var o in ClubeConfig.Fundos)
+                                {
+                                    <div class="opcao fixa @(atual.FundoHome == o.Chave ? "sel" : "")">
+                                        <span class="amostra-fundo home-fundo-@o.Chave"></span>@o.Nome
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
 
-                    <div class="opcoes-linha">
-                        <button type="button" class="opcao @(prevEstadio == "" ? "sel" : "")" @onclick='() => prevEstadio = ""'>Sem estádio</button>
-                        @foreach (var o in Estadios.Modelos)
-                        {
-                            <button type="button" class="opcao opcao-estadio @(prevEstadio == o.Chave ? "sel" : "")" @onclick="() => prevEstadio = o.Chave">
-                                <PreviaEstadio Chave="@o.Chave" Classe="peq" />@o.Nome
-                            </button>
-                        }
-                    </div>
-                </div>
-            }
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinCamisa)" style="order: @Torcida.MinCamisa">
+                    <CabecalhoPersonalizacao Icone="faixas" Titulo="Camisa do time" Descricao="Mostre a camisa do seu clube na Home." Torc="Torc" Minimo="Torcida.MinCamisa" Aberto='@(aberto == "faixas")' OnAlternar='() => Alternar("faixas")' />
+                    @if (aberto == "faixas")
+                    {
+                        <div class="grupo-corpo">
+                            @{ var cam = atual.Camisa; }
+                            <div class="opcoes-linha">
+                                @foreach (var o in CamisaConfig.Padroes)
+                                {
+                                    <div class="opcao fixa @(cam?.Padrao == o.Chave ? "sel" : "")">
+                                        <Camisa Padrao="@o.Chave" Cor1="@(cam?.Cor1 ?? "#0b7a3e")" Cor2="@(cam?.Cor2 ?? "#f5c518")" Cor3="@(cam?.Cor3 ?? "#ffffff")" Tamanho="64" />@o.Nome
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinMascote)" style="order: @Torcida.MinMascote">
+                    <CabecalhoPersonalizacao Icone="estrela" Titulo="Mascote" Descricao="Escolha um mascote para representar o clube." Torc="Torc" Minimo="Torcida.MinMascote" Aberto='@(aberto == "estrela")' OnAlternar='() => Alternar("estrela")' />
+                    @if (aberto == "estrela")
+                    {
+                        <div class="grupo-corpo">
+                            <div class="opcoes-linha">
+                                @foreach (var o in ClubeConfig.Mascotes)
+                                {
+                                    <div class="opcao fixa opcao-mascote @(atual.Mascote == o.Chave ? "sel" : "")" title="@o.Nome" aria-label="@o.Nome">
+                                        <Mascote Chave="@o.Chave" Cor="@atual.MascoteCor" Tamanho="44" />
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <section class="cartao grupo trilha-passo @Passo(Torcida.MinDourado)" style="order: @Torcida.MinDourado">
+                    <CabecalhoPersonalizacao Icone="trofeu" Titulo="Lenda da pelada" Descricao="Brilho dourado no escudo, destaque no ranking, um estádio para o seu clube e o nome dele." Torc="Torc" Minimo="Torcida.MinDourado" Aberto='@(aberto == "trofeu")' OnAlternar='() => Alternar("trofeu")' />
+                    @if (aberto == "trofeu")
+                    {
+                        <div class="grupo-corpo">
+                            <p class="suave">Com @Torcida.Fmt(Torcida.MinDourado) torcedores o escudo ganha brilho dourado e o time recebe destaque no ranking. O brilho é automático.</p>
+                            <p class="suave">Seu clube também cresceu tanto que construiu um estádio. Ele vira a moldura do campo na hora de escalar e aparece para os amigos quando olharem a sua escalação no ranking. Toque num modelo para ver como fica:</p>
+
+                            <PreviaEstadio Chave="@prevEstadio" />
+
+                            <div class="opcoes-linha">
+                                <button type="button" class="opcao @(prevEstadio == "" ? "sel" : "")" @onclick='() => prevEstadio = ""'>Sem estádio</button>
+                                @foreach (var o in Estadios.Modelos)
+                                {
+                                    <button type="button" class="opcao opcao-estadio @(prevEstadio == o.Chave ? "sel" : "")" @onclick="() => prevEstadio = o.Chave">
+                                        <PreviaEstadio Chave="@o.Chave" Classe="peq" />@o.Nome
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+            </div>
         </section>
 
         </div>
         </div>
-        </div>
-    }
-    </div>
-</div>
+    };
 
-@code {
+    // O gráfico da torcida: uma linha com um ponto por rodada (passar o mouse mostra os pontos e o ganho).
+    private RenderFragment Grafico => __builder =>
+    {
+        var rodadas = resumo!.Rodadas;
+        var min = rodadas.Min(r => r.TorcidaTotal);
+        var max = rodadas.Max(r => r.TorcidaTotal);
+        var faixa = Math.Max(1, max - min);
+        const double L = 300, A = 90, M = 6;
+        double X(int i) => M + i * (L - 2 * M) / Math.Max(1, rodadas.Count - 1);
+        double Y(int v) => A - M - (v - min) * (A - 2 * M) / faixa;
+        var pontos = string.Join(" ", rodadas.Select((r, i) => $"{X(i).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)},{Y(r.TorcidaTotal).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}"));
+        <svg class="pf-grafico" viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Torcida de @Torcida.Fmt(min) a @Torcida.Fmt(max) em @rodadas.Count rodadas">
+            <polyline points="@pontos" />
+            @for (var i = 0; i < rodadas.Count; i++)
+            {
+                var r = rodadas[i];
+                <circle cx="@X(i).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)" cy="@Y(r.TorcidaTotal).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)" r="2.6">
+                    <title>Rodada @(r.NumeroRodada ?? r.Ordem): @Formato.Pontos(r.Pontos) pts · +@Torcida.Fmt(r.Ganho) · @Torcida.Fmt(r.TorcidaTotal) torcedores</title>
+                </circle>
+            }
+        </svg>
+        <div class="pf-grafico-eixo"><span>@Torcida.Fmt(min)</span><span>@Torcida.Fmt(max) torcedores</span></div>
+    };
+
     private EscudoConfig ComForma(string chave)
     {
         var b = Provedor.Perfil?.Escudo;
@@ -325,11 +542,16 @@
         };
     }
 
+    private string aba = "eu";
+    private string nomeTime = "", usuario = "";
+
+    // ----- Meu clube -----
     private ResumoTorcida? resumo;
     private bool carregando = true;
     private string? erro;
-    private string? aberto;   // personalização aberta (uma por vez)
+    private string? aberto;   // recompensa aberta na trilha (uma por vez)
     private string prevEstadio = "arena";   // estádio mostrado na prévia
+    private bool regrasAbertas;
 
     private void Alternar(string chave) => aberto = aberto == chave ? null : chave;
 
@@ -338,10 +560,119 @@
 
     private int Torc => resumo?.Torcida ?? Torcida.Inicial;
 
+    private sealed record Recompensa(string Chave, string Titulo, string Descricao, int Minimo);
+
+    // As recompensas em ordem de nível (as chaves são as mesmas do "aberto" de cada uma na trilha)
+    private static readonly Recompensa[] Recompensas =
+    {
+        new("pessoas", "Torcida organizada", "Apelido da torcida e até duas faixas nas laterais do campo.", Torcida.MinTextos),
+        new("campo", "Campo", "O estilo do gramado e a cor das linhas.", Torcida.MinCampo),
+        new("escudo", "Novas formas de escudo", "Modelos 26 a 38, com coroas e faixas.", Torcida.MinEscudo),
+        new("detalhes", "Moldura dos cards", "Molduras especiais para os cards dos jogadores no campo.", Torcida.MinMoldura),
+        new("coroa", "Escudo e fundo da Home", "Coroa, estrelas e fundo personalizado na tela inicial.", Torcida.MinCoroa),
+        new("faixas", "Camisa do time", "A camisa do seu clube na Home.", Torcida.MinCamisa),
+        new("animacao", "Escudo animado", "Os elementos do escudo ganham movimento.", Torcida.MinAnimacao),
+        new("estrela", "Mascote", "Um mascote para representar o clube.", Torcida.MinMascote),
+        new("trofeu", "Lenda da pelada", "Brilho dourado, destaque no ranking e um estádio.", Torcida.MinDourado),
+    };
+
+    private Recompensa? Proxima => Recompensas.Where(r => r.Minimo > Torc).OrderBy(r => r.Minimo).FirstOrDefault();
+
+    // A classe de cada passo da trilha: liberada, a próxima (destacada) ou trancada
+    private string Passo(int minimo) =>
+        Torc >= minimo ? "liberada" : Proxima?.Minimo == minimo ? "proxima trancado" : "trancado";
+
+    // O quanto falta em cada conquista, contado das rodadas
+    private (int Feito, int Meta) ProgressoConquista(string chave)
+    {
+        var rodadas = resumo?.Rodadas ?? new();
+        var n = rodadas.Count;
+        var melhorSequencia = rodadas.Count == 0 ? 0 : rodadas.Max(r => r.Sequencia);
+        var acima = rodadas.Count(r => r.GanhoBase > 0);
+        var maiorPontuacao = rodadas.Count == 0 ? 0 : (int)Math.Floor(rodadas.Max(r => r.Pontos));
+        return chave switch
+        {
+            "estreia" => (Math.Min(n, 1), 1),
+            "veterano" => (Math.Min(n, 5), 5),
+            "maratonista" => (Math.Min(n, 10), 10),
+            "embalado" => (Math.Min(melhorSequencia, 3), 3),
+            "imparavel" => (Math.Min(melhorSequencia, 5), 5),
+            "regular" => (Math.Min(acima, 5), 5),
+            "rodadao" => (Math.Clamp(maiorPontuacao, 0, 100), 100),
+            _ => (0, 1)
+        };
+    }
+
+    private static string IconeConquista(string chave) => chave switch
+    {
+        "estreia" => "estrela",
+        "veterano" or "maratonista" => "calendario",
+        "embalado" or "imparavel" => "tendencia",
+        "regular" => "barras",
+        _ => "trofeu"
+    };
+
+    // ----- Eu -----
+    private MeuAtleta? meu;
+    private bool carregandoEu = true;
+    private string? erroEu;
+    private List<HistoricoArtilheiro> jogadoresHist = new();
+    private List<HistoricoGol> golsHist = new();
+    private List<ResumoTemporada> resumos = new();
+    private TelaEstatisticas? tela;
+    private int anoSel = DateTime.Now.Year;   // 0 = Geral
+
+    private bool escolhendoSilhueta, salvandoSilhueta;
+    private string? erroSilhueta;
+
+    private HistoricoArtilheiro? MeuHistorico => meu is null ? null : jogadoresHist.FirstOrDefault(j => j.AtletaId == meu.Id);
+
+    // Os anos em que ele marcou (e o atual), do mais novo para o mais velho
+    private List<int> AnosDoAtleta => MeuHistorico is { } j
+        ? golsHist.Where(g => g.JogadorId == j.JogadorId && g.Ano.HasValue && g.Gols > 0).Select(g => g.Ano!.Value)
+            .Append(DateTime.Now.Year).Distinct().OrderByDescending(a => a).ToList()
+        : new() { DateTime.Now.Year };
+
+    // A linha dele na tabela de gols: gols do ano escolhido, posição na artilharia e o resumo da temporada atual
+    private ArtilhariaHistorica.FichaHistorica MinhaFicha
+    {
+        get
+        {
+            var j = MeuHistorico;
+            int GolsDe(HistoricoArtilheiro x) => anoSel == 0
+                ? x.Total ?? 0
+                : golsHist.Where(g => g.JogadorId == x.JogadorId && g.Ano == anoSel).Sum(g => g.Gols);
+            var meusGols = j is null ? 0 : GolsDe(j);
+            var posicao = 1 + jogadoresHist.Count(x => GolsDe(x) > meusGols);
+            var resumoDoAno = anoSel == DateTime.Now.Year ? resumos.FirstOrDefault(r => r.AtletaId == meu!.Id) : null;
+            return new(j?.JogadorId ?? -1, meu!.Id, meu.Nome, true, meusGols, posicao, resumoDoAno, resumos);
+        }
+    }
+
+    // Embaixo da carta: os números da temporada escolhida (súmulas de papel + app), ou só os gols
+    private List<(string, string)> NumerosDaCarta
+    {
+        get
+        {
+            var f = MinhaFicha;
+            if (f.Resumo is { } r)
+                return new() { (r.Jogos.ToString(), "Jogos"), (r.Gols.ToString(), "Gols"), (r.Assistencias.ToString(), "Assist.") };
+            return new() { (f.Gols.ToString(), anoSel == 0 ? "Gols na história" : $"Gols em {anoSel}") };
+        }
+    }
+
+    private string? MinhaNota => meu is not null && tela?.Atletas.FirstOrDefault(a => a.AtletaId == meu.Id) is { } est
+        ? AtributosDoAtleta.Geral(AtributosDoAtleta.Do(tela, est))?.ToString()
+        : null;
+
     protected override async Task OnInitializedAsync()
     {
-        await Provedor.GetAuthenticationStateAsync();
-        await Carregar();
+        var estado = await Provedor.GetAuthenticationStateAsync();
+        nomeTime = estado.User.FindFirst("nome_time")?.Value ?? "";
+        usuario = estado.User.Identity?.Name ?? "";
+        // /clube (o endereço antigo, e os links de dentro do app) abre direto em Meu clube
+        if (Nav.Uri.Contains("/clube", StringComparison.OrdinalIgnoreCase)) aba = "clube";
+        await Task.WhenAll(Carregar(), CarregarEu());
     }
 
     private async Task Carregar()
@@ -354,5 +685,52 @@
         }
         catch (ErroTorcidaException ex) { erro = ex.Message; }
         finally { carregando = false; }
+    }
+
+    private async Task CarregarEu()
+    {
+        carregandoEu = true;
+        erroEu = null;
+        try
+        {
+            meu = await Perfis.MeuAtletaAsync();
+            if (meu is not null)
+            {
+                var hist = Historico.CarregarAsync();
+                var res = Temporada.ResumoAsync(DateTime.Now.Year);
+                try { (jogadoresHist, golsHist) = await hist; }
+                catch (Exception) { erroEu = "Não foi possível carregar o seu histórico de gols."; }
+                try { resumos = await res; } catch (Exception) { resumos = new(); }
+                await CarregarTela();
+            }
+        }
+        catch (Exception) { erroEu = "Não foi possível carregar o seu atleta."; }
+        finally { carregandoEu = false; }
+    }
+
+    private async Task CarregarTela()
+    {
+        try { tela = await Estatisticas.CarregarAsync(anoSel == 0 ? null : anoSel); }
+        catch (ErroEstatisticasException) { tela = null; }
+    }
+
+    private async Task TrocarAno(int novo)
+    {
+        if (novo == anoSel) return;
+        anoSel = novo;
+        await CarregarTela();
+    }
+
+    private async Task SalvarSilhueta(string? url)
+    {
+        if (meu is null) return;
+        salvandoSilhueta = true;
+        erroSilhueta = await Perfis.DefinirMinhaSilhuetaAsync(url);
+        salvandoSilhueta = false;
+        if (erroSilhueta is null)
+        {
+            meu.FotoUrl = url;
+            escolhendoSilhueta = false;
+        }
     }
 }

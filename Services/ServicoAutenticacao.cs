@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 using Supabase.Gotrue;
 
 namespace SumulaCartolaProject.Servicos;
@@ -69,6 +70,31 @@ public class ServicoAutenticacao
     {
         await _supabase.Auth.SignOut();
         _provedor.Atualizar();
+    }
+
+    /// <summary>
+    /// "Esqueci minha senha": troca a senha com o código que o admin gerou (migração 0007).
+    /// Não precisa estar logado. Devolve null se deu certo, ou o texto do erro.
+    /// </summary>
+    public async Task<string?> RedefinirSenhaComCodigoAsync(string nomeUsuario, string codigo, string novaSenha)
+    {
+        try
+        {
+            var resp = await _supabase.Rpc("redefinir_senha_com_codigo", new Dictionary<string, object>
+            {
+                ["p_nome_usuario"] = Normalizar(nomeUsuario),
+                ["p_codigo"] = codigo.Trim(),
+                ["p_nova_senha"] = novaSenha
+            });
+            var t = JToken.Parse(string.IsNullOrWhiteSpace(resp?.Content) ? "null" : resp!.Content!);
+            return t.Type == JTokenType.Null ? null : (string?)t;
+        }
+        catch (Exception ex)
+        {
+            if (ex.Message.Contains("redefinir_senha_com_codigo"))
+                return "A recuperação de senha ainda não foi ativada. Avise o admin (migração 0007).";
+            return "Não foi possível trocar a senha. Verifique sua conexão e tente de novo.";
+        }
     }
 
     /// <summary>Converte erros do Supabase em mensagens amigáveis.</summary>

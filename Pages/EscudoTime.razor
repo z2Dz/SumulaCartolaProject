@@ -5,6 +5,23 @@
 @inject NavigationManager Nav
 @inject ServicoTorcida Torcidas
 @inject IJSRuntime Js
+@implements IAsyncDisposable
+
+@*
+    Criar / editar o escudo do time, no jeito do Rivvals (Pages/Clube/MeuClube.razor de lá):
+      - a PRÉVIA grande no meio (segurar e arrastar um elemento muda ele de lugar);
+      - o nome do time embaixo, como botão (abre a aba Nome);
+      - "Sortear";
+      - as abas, com as opções numa fileira que rola para o lado (setas ‹ ›, arrastando ou com a roda do mouse):
+          FORMAS    : as 38 formas (as novas liberam com a torcida);
+          PADRÕES   : as estampas e o que aparece (fundo, faixas, contorno);
+          ELEMENTOS : até 3 desenhos (ou a sigla), o tamanho do selecionado, centralizar, a animação;
+          CORES     : conjuntos prontos e uma bolinha por parte; tocar abre a paleta, com Cancelar e Confirmar;
+          NOME      : o nome do time e a sigla;
+      - "Salvar alterações" e "Cancelar" embaixo.
+    Tudo o que o editor antigo fazia continua aqui (vários elementos, cor de cada um, coroa e faixa inferior,
+    esconder partes, animação e as travas da torcida); só mudou o jeito de mostrar.
+*@
 
 <PageTitle>Escudo do time · Cartola dos Amigos</PageTitle>
 
@@ -14,343 +31,265 @@
 }
 else
 {
-    <div class="pagina larga ed-pagina">
-        <header class="ed-topo">
-            <button type="button" class="ed-voltar" aria-label="Voltar" @onclick="Cancelar"><IconeUi Nome="voltar" Tamanho="26" /></button>
-            <h1>@(editando ? "Editar escudo" : "Criar escudo")</h1>
-            <button type="button" class="ed-salvar-topo" @onclick="Salvar" disabled="@salvando">
-                <IconeUi Nome="check" Tamanho="22" /> @(salvando ? "Salvando…" : "Salvar")
-            </button>
-        </header>
+    <div class="pagina esc-pagina">
+        <div class="esc-cartao">
+            <h1>@(editando ? "Editar escudo" : "Monte seu escudo")</h1>
+            <p class="esc-explica">É o seu time no Cartola: aparece no ranking, na escalação e para os amigos.</p>
 
-        <div class="ed">
-            <div class="ed-grade">
+            @* ---------- A prévia grande ---------- *@
+            <div class="esc-palco">
+                <PreviaEscudo Config="cfg" Largura="LarguraPrevia" Ativo="ativo" AtivoChanged="AoEscolherNoQuadro" />
+            </div>
+            <p class="esc-nome-previa">
+                <button type="button" class="esc-editar-nome" aria-label="Mudar o nome do time" @onclick="() => TrocarAba(Aba.Nome)">
+                    @(string.IsNullOrWhiteSpace(nomeEditado) ? "Seu time" : nomeEditado.Trim())
+                    <span class="esc-lapis" aria-hidden="true">✎</span>
+                </button>
+            </p>
 
-                @* ---------- Menu de categorias (esquerda) ---------- *@
-                <nav class="ed-painel ed-menu" aria-label="Categorias do escudo">
-                    @foreach (var a in Abas)
-                    {
-                        var chave = a.Chave;
-                        <button type="button" class="ed-aba @(aba == chave ? "ativa" : "")"
-                                aria-expanded="@(aba == chave)" @onclick="() => AlternarAba(chave)">
-                            <IconeUi Nome="@a.Icone" /><span>@a.Titulo</span><IconeUi Nome="seta" Tamanho="16" />
-                        </button>
+            <div class="esc-sortear">
+                <button type="button" @onclick="Sortear"><span aria-hidden="true">⤮</span> Sortear</button>
+            </div>
 
-                        @if (aba == chave)
-                        {
-                            <div class="ed-opcoes">
-                                @switch (chave)
-                                {
-                                    case "forma":
-                                        <div class="ed-miniaturas ed-rolagem">
-                                            @foreach (var f in EscudoConfig.Formas)
-                                            {
-                                                <button type="button" class="ed-mini @(cfg.Forma == f.Chave ? "sel" : "") @(Torcida.FormaBloqueada(f.Chave, torcidaAtual) && cfg.Forma != f.Chave ? "bloqueado" : "")"
-                                                        title="@(Torcida.FormaBloqueada(f.Chave, torcidaAtual) ? f.Nome + " (libera com " + Torcida.Fmt(Torcida.MinEscudo) + " torcedores)" : f.Nome)" aria-label="@f.Nome"
-                                                        disabled="@(Torcida.FormaBloqueada(f.Chave, torcidaAtual) && cfg.Forma != f.Chave)" @onclick="() => EscolherForma(f.Chave)">
-                                                    <Escudo Config="@ComForma(f.Chave)" Tamanho="44" />
-                                                </button>
-                                            }
-                                        </div>
-                                        break;
+            @* ---------- As abas ---------- *@
+            <div class="esc-abas" role="tablist" aria-label="Montar o escudo">
+                @foreach (var (a, titulo) in Abas)
+                {
+                    <button type="button" role="tab" class="esc-aba @(aba == a ? "atual" : "")"
+                            aria-selected="@(aba == a ? "true" : "false")" @onclick="() => TrocarAba(a)">@titulo</button>
+                }
+            </div>
 
-                                    case "cores":
-                                        <p class="ed-dica">Escolha uma camada à direita e use a paleta lá embaixo, ou comece por um conjunto pronto:</p>
-                                        <div class="paletas">
-                                            @foreach (var p in EscudoConfig.Paletas)
-                                            {
-                                                <button type="button" class="paleta" title="@p.Nome" aria-label="@p.Nome"
-                                                        style="background:linear-gradient(135deg, @p.Cor1 50%, @p.Cor2 50%); border-color:@p.Borda"
-                                                        @onclick="() => AplicarPaleta(p)"></button>
-                                            }
-                                        </div>
-                                        <div class="cores">
-                                            <label><input type="color" @bind="cfg.Cor1" @bind:event="oninput" /> Fundo</label>
-                                            <label><input type="color" @bind="cfg.Cor2" @bind:event="oninput" /> Faixas</label>
-                                            <label><input type="color" @bind="cfg.CorBorda" @bind:event="oninput" /> Contorno</label>
-                                            <label><input type="color" @bind="cfg.CorSimbolo" @bind:event="oninput" /> Elementos (padrão)</label>
-                                            @if (cfg.TemFaixaInferior)
-                                            {
-                                                <label><input type="color" @bind="CorFaixaEd" @bind:event="oninput" /> Faixa inferior</label>
-                                            }
-                                            @if (cfg.TemCoroa)
-                                            {
-                                                <label><input type="color" @bind="CorCoroaEd" @bind:event="oninput" /> Coroa</label>
-                                            }
-                                        </div>
-                                        @if (cfg.Simbolos!.Count > 0)
-                                        {
-                                            <div class="ed-grupo">Cada elemento</div>
-                                            <div class="cores">
-                                                @for (var k = 0; k < cfg.Simbolos.Count; k++)
-                                                {
-                                                    var idxEl = k;
-                                                    var el = cfg.Simbolos[k];
-                                                    <label><input type="color" value="@(el.Cor ?? cfg.CorSimbolo)" @oninput="e => AoCorElemento(idxEl, e)" /> @NomeDe(el.Chave)</label>
-                                                }
-                                            </div>
-                                        }
-                                        break;
-
-                                    case "elementos":
-                                        <p class="ed-dica">
-                                            Até @EscudoConfig.MaxSimbolos elementos. Toque para adicionar; com @EscudoConfig.MaxSimbolos,
-                                            o toque troca o elemento selecionado. Arraste-os no escudo para posicionar.
-                                        </p>
-                                        <div class="ed-miniaturas ed-rolagem">
-                                            @foreach (var o in Elementos)
-                                            {
-                                                <button type="button" class="ed-mini @(Torcida.SimboloBloqueado(o.Chave, torcidaAtual) ? "bloqueado" : "")"
-                                                        title="@(Torcida.SimboloBloqueado(o.Chave, torcidaAtual) ? o.Nome + " (libera com " + Torcida.Fmt(Torcida.MinEscudo) + " torcedores)" : o.Nome)" aria-label="@o.Nome"
-                                                        disabled="@Torcida.SimboloBloqueado(o.Chave, torcidaAtual)"
-                                                        @onclick="() => AdicionarOuTrocar(o.Chave)">
-                                                    <IconeSimbolo Chave="@o.Chave" Tamanho="30" />
-                                                </button>
-                                            }
-                                        </div>
-                                        <div class="ed-grupo">Texto</div>
-                                        <p class="ed-dica">Sigla do time no escudo (conta como um dos @EscudoConfig.MaxSimbolos elementos).</p>
-                                        <label class="ed-campo">
-                                            Sigla (até 3 letras ou números)
-                                            <input value="@cfg.Sigla" @oninput="AoMudarSigla" maxlength="3"
-                                                   autocapitalize="characters" autocomplete="off" spellcheck="false" />
-                                        </label>
-                                        @if (!TemTexto)
-                                        {
-                                            <button type="button" class="botao-sec largo" @onclick="AdicionarTexto">Adicionar texto ao escudo</button>
-                                        }
-
-                                        @if (!Torcida.AnimacaoBloqueada(torcidaAtual))
-                                        {
-                                            <div class="ed-grupo">Animação</div>
-                                            @if (AnimacoesEscudo.TemAnimavel(cfg))
-                                            {
-                                                <div class="ed-anim ed-anim-previa">
-                                                    <Escudo Config="@ComAnimacao()" Tamanho="72" />
-                                                    <small>Prévia da animação</small>
-                                                </div>
-                                                <div class="prev-anim-grade">
-                                                    @foreach (var k in cfg.Simbolos!.Where(x => x.Visivel).Select(x => x.Chave).Distinct().Where(k => AnimacoesEscudo.Mapa.ContainsKey(k)))
-                                                    {
-                                                        <PreviaAnimacao Chave="@k" Tamanho="44" />
-                                                    }
-                                                </div>
-                                            }
-                                            <div class="ed-anim">
-                                                <label>
-                                                    <input type="checkbox" @bind="cfg.Animado" />
-                                                    Animar elementos
-                                                </label>
-                                                @if (!AnimacoesEscudo.TemAnimavel(cfg))
-                                                {
-                                                    <small>Nenhum elemento do escudo tem animação.</small>
-                                                }
-                                                else
-                                                {
-                                                    <small>@string.Join(", ", cfg.Simbolos!.Where(x => x.Visivel).Select(x => AnimacoesEscudo.De(x.Chave)?.Nome).Where(n => n is not null).Distinct())</small>
-                                                }
-                                            </div>
-                                        }
-                                        break;
-
-                                    case "nome":
-                                        <p class="ed-dica">Nome do time no ranking, no cabeçalho e para os amigos. Salva junto com o escudo.</p>
-                                        <label class="ed-campo">
-                                            Nome do time
-                                            <input value="@nomeEditado" @oninput="AoMudarNome" maxlength="@MaxNome"
-                                                   autocomplete="off" spellcheck="false" />
-                                        </label>
-                                        @if (NomeMudou)
-                                        {
-                                            <small class="ed-dica">Era: @nomeTime</small>
-                                        }
-                                        <p class="ed-dica">A sigla do escudo é separada (em Elementos &gt; Texto).</p>
-                                        break;
-
-                                    case "detalhes":
-                                        <div class="ed-miniaturas ed-rolagem">
-                                            @foreach (var p in EscudoConfig.Padroes)
-                                            {
-                                                <button type="button" class="ed-mini @(cfg.Padrao == p.Chave ? "sel" : "")"
-                                                        title="@p.Nome" aria-label="@p.Nome" @onclick="() => EscolherPadrao(p.Chave)">
-                                                    <Escudo Config="@ComEstampa(p.Chave)" Tamanho="44" />
-                                                </button>
-                                            }
-                                        </div>
-                                        break;
-                                }
-                            </div>
-                        }
-                    }
-                </nav>
-
-                @* ---------- Quadro de edição (centro) ---------- *@
-                <div class="ed-centro">
-                    <section class="ed-painel ed-canvas" aria-label="Prévia do escudo">
-                        <div class="ed-quadro">
-                            <PreviaEscudo Config="cfg" Largura="Largura" Ativo="AtivoNoQuadro"
-                                          AtivoChanged="AoEscolherNoQuadro" Alterado="AoAlterarPosicao" />
-                        </div>
-                        <div class="ed-zoom">
-                            <IconeUi Nome="lupa" Tamanho="18" />
-                            <button type="button" aria-label="Diminuir" @onclick="() => Zoom(-20)"><IconeUi Nome="menos" Tamanho="18" /></button>
-                            <small>@zoom%</small>
-                            <button type="button" aria-label="Aumentar" @onclick="() => Zoom(20)"><IconeUi Nome="mais" Tamanho="18" /></button>
-                            <button type="button" aria-label="Ajustar" @onclick="() => zoom = 100"><IconeUi Nome="expandir" Tamanho="18" /></button>
-                        </div>
-                    </section>
-
-                    @if (camada == "simbolo" && Atual is not null)
-                    {
-                        <div class="ed-painel ed-ajustes">
-                            <label>
-                                Tamanho: @Atual.Tamanho%
-                                <input type="range" min="@EscudoConfig.TamanhoMin" max="@EscudoConfig.TamanhoMax" step="1"
-                                       @bind="Atual.Tamanho" @bind:event="oninput" />
-                            </label>
-                            <label>
-                                Horizontal
-                                <input type="range" min="8" max="92" step="1" @bind="Atual.X" @bind:event="oninput" />
-                            </label>
-                            <label>
-                                Vertical
-                                <input type="range" min="8" max="112" step="1" @bind="Atual.Y" @bind:event="oninput" />
-                            </label>
-                            @if (cfg.Simbolos!.Count > 1)
+            <div class="esc-painel" role="tabpanel" @ref="painel">
+                @switch (aba)
+                {
+                    case Aba.Formas:
+                        @Carrossel("Forma do escudo", @<text>
+                            @foreach (var f in EscudoConfig.Formas)
                             {
-                                <button type="button" class="botao-sec" @onclick="AplicarCorATodos">Usar esta cor em todos os elementos</button>
+                                var bloqueada = Torcida.FormaBloqueada(f.Chave, torcidaAtual) && cfg.Forma != f.Chave;
+                                <button type="button" class="esc-opcao @(cfg.Forma == f.Chave ? "escolhida" : "") @(bloqueada ? "bloqueada" : "")"
+                                        aria-pressed="@(cfg.Forma == f.Chave ? "true" : "false")" aria-label="@f.Nome"
+                                        title="@(bloqueada ? $"{f.Nome} (libera com {Torcida.Fmt(Torcida.MinEscudo)} torcedores)" : f.Nome)"
+                                        disabled="@bloqueada" @onclick="() => EscolherForma(f.Chave)">
+                                    <Escudo Config="@ComForma(f.Chave)" Tamanho="52" />
+                                    @if (bloqueada)
+                                    {
+                                        <span class="esc-cadeado" aria-hidden="true">🔒</span>
+                                    }
+                                </button>
+                            }
+                        </text>)
+                        @if (EscudoConfig.Formas.Any(f => Torcida.FormaBloqueada(f.Chave, torcidaAtual)))
+                        {
+                            <p class="esc-dica">As formas com cadeado liberam com @Torcida.Fmt(Torcida.MinEscudo) torcedores.</p>
+                        }
+                        break;
+
+                    case Aba.Padroes:
+                        @Carrossel("Padrão do escudo", @<text>
+                            @foreach (var p in EscudoConfig.Padroes)
+                            {
+                                <button type="button" class="esc-opcao @(cfg.Padrao == p.Chave && cfg.Faixas ? "escolhida" : "")"
+                                        aria-pressed="@(cfg.Padrao == p.Chave && cfg.Faixas ? "true" : "false")" aria-label="@p.Nome"
+                                        title="@p.Nome" @onclick="() => EscolherPadrao(p.Chave)">
+                                    <Escudo Config="@ComEstampa(p.Chave)" Tamanho="52" />
+                                </button>
+                            }
+                        </text>)
+                        <p class="esc-rotulo">O que aparece</p>
+                        <div class="esc-chaves">
+                            @Chavinha("Fundo", cfg.Fundo, v => cfg.Fundo = v)
+                            @Chavinha("Faixas", cfg.Faixas, v => cfg.Faixas = v)
+                            @Chavinha("Contorno", cfg.Contorno, v => cfg.Contorno = v)
+                        </div>
+                        break;
+
+                    case Aba.Elementos:
+                        @Carrossel("Elementos do escudo", @<text>
+                            @foreach (var o in Elementos)
+                            {
+                                var bloqueado = Torcida.SimboloBloqueado(o.Chave, torcidaAtual);
+                                <button type="button" class="esc-opcao esc-simbolo" aria-label="@o.Nome"
+                                        title="@(bloqueado ? $"{o.Nome} (libera com {Torcida.Fmt(Torcida.MinEscudo)} torcedores)" : o.Nome)"
+                                        disabled="@bloqueado" @onclick="() => AdicionarOuTrocar(o.Chave)">
+                                    <IconeSimbolo Chave="@o.Chave" Tamanho="34" />
+                                </button>
+                            }
+                        </text>)
+                        <p class="esc-dica">
+                            Toque para pôr no escudo (até @EscudoConfig.MaxSimbolos). Com @EscudoConfig.MaxSimbolos, o toque troca o selecionado.
+                        </p>
+
+                        <p class="esc-rotulo">No escudo</p>
+                        @if (cfg.Simbolos!.Count == 0)
+                        {
+                            <p class="esc-dica">Nenhum elemento. Escolha um acima ou ponha a sigla.</p>
+                        }
+                        <div class="esc-camadas">
+                            @for (var i = 0; i < cfg.Simbolos.Count; i++)
+                            {
+                                var idx = i;
+                                var item = cfg.Simbolos[i];
+                                <div class="esc-camada @(ativo == idx ? "sel" : "") @(item.Visivel ? "" : "oculta")"
+                                     role="button" tabindex="0" aria-pressed="@(ativo == idx ? "true" : "false")"
+                                     @onclick="() => ativo = idx">
+                                    <IconeSimbolo Chave="@item.Chave" Tamanho="26" />
+                                    <span class="esc-camada-nome">@NomeDe(item.Chave)</span>
+                                    <button type="button" class="esc-icone" aria-label="@(item.Visivel ? "Esconder" : "Mostrar") @NomeDe(item.Chave)"
+                                            @onclick="() => item.Visivel = !item.Visivel" @onclick:stopPropagation="true">
+                                        <IconeUi Nome="@(item.Visivel ? "olho" : "olho_off")" Tamanho="18" />
+                                    </button>
+                                    <button type="button" class="esc-icone" aria-label="Tirar @NomeDe(item.Chave)"
+                                            @onclick="() => Remover(idx)" @onclick:stopPropagation="true">
+                                        <IconeUi Nome="x" Tamanho="18" />
+                                    </button>
+                                </div>
                             }
                         </div>
-                    }
-                </div>
-
-                @* ---------- Camadas (direita) ---------- *@
-                <aside class="ed-painel ed-camadas" aria-label="Camadas">
-                    <h3>Camadas</h3>
-
-                    @for (var i = cfg.Simbolos!.Count - 1; i >= 0; i--)
-                    {
-                        var idx = i;
-                        var item = cfg.Simbolos[i];
-                        <div class="ed-camada @(camada == "simbolo" && ativo == idx ? "sel" : "") @(item.Visivel ? "" : "oculta")"
-                             role="button" tabindex="0" @onclick="() => SelecionarSimbolo(idx)">
-                            <span class="ed-thumb"><IconeSimbolo Chave="@item.Chave" Tamanho="28" /></span>
-                            <span class="ed-nome">@NomeDe(item.Chave)</span>
-                            <button type="button" class="ed-icone" aria-label="@(item.Visivel ? "Esconder" : "Mostrar") @NomeDe(item.Chave)"
-                                    @onclick="() => item.Visivel = !item.Visivel" @onclick:stopPropagation="true">
-                                <IconeUi Nome="@(item.Visivel ? "olho" : "olho_off")" />
-                            </button>
-                            <button type="button" class="ed-icone" aria-label="Remover @NomeDe(item.Chave)"
-                                    @onclick="() => Remover(idx)" @onclick:stopPropagation="true">
-                                <IconeUi Nome="x" Tamanho="18" />
-                            </button>
-                        </div>
-                    }
-
-                    @if (cfg.TemCoroa)
-                    {
-                        <div class="ed-camada @(camada == "coroa" ? "sel" : "")" role="button" tabindex="0" @onclick="@(() => camada = "coroa")">
-                            <span class="ed-thumb"><IconeSimbolo Chave="coroa_real" Tamanho="28" /></span>
-                            <span class="ed-nome">Coroa</span>
-                            <span class="ed-icone" aria-hidden="true" style="width:16px;height:16px;border-radius:50%;background:@(cfg.CorCoroa ?? cfg.CorSimbolo);border:1px solid rgba(255,255,255,.5)"></span>
-                        </div>
-                    }
-                    @if (cfg.TemFaixaInferior)
-                    {
-                        <div class="ed-camada @(camada == "faixa_inf" ? "sel" : "")" role="button" tabindex="0" @onclick="@(() => camada = "faixa_inf")">
-                            <span class="ed-thumb"><IconeUi Nome="faixas" Tamanho="28" /></span>
-                            <span class="ed-nome">Faixa inferior</span>
-                            <span class="ed-icone" aria-hidden="true" style="width:16px;height:16px;border-radius:50%;background:@(cfg.CorFaixa ?? cfg.CorSimbolo);border:1px solid rgba(255,255,255,.5)"></span>
-                        </div>
-                    }
-
-                    <div class="ed-camada @(camada == "contorno" ? "sel" : "") @(cfg.Contorno ? "" : "oculta")"
-                         role="button" tabindex="0" @onclick="@(() => camada = "contorno")">
-                        <span class="ed-thumb"><IconeUi Nome="escudo_contorno" Tamanho="28" /></span>
-                        <span class="ed-nome">Contorno</span>
-                        <button type="button" class="ed-icone" aria-label="Mostrar ou esconder o contorno"
-                                @onclick="() => cfg.Contorno = !cfg.Contorno" @onclick:stopPropagation="true">
-                            <IconeUi Nome="@(cfg.Contorno ? "olho" : "olho_off")" />
-                        </button>
-                    </div>
-
-                    <div class="ed-camada @(camada == "faixas" ? "sel" : "") @(cfg.Faixas ? "" : "oculta")"
-                         role="button" tabindex="0" @onclick="@(() => camada = "faixas")">
-                        <span class="ed-thumb"><IconeUi Nome="faixas" Tamanho="28" /></span>
-                        <span class="ed-nome">Faixas</span>
-                        <button type="button" class="ed-icone" aria-label="Mostrar ou esconder as faixas"
-                                @onclick="() => cfg.Faixas = !cfg.Faixas" @onclick:stopPropagation="true">
-                            <IconeUi Nome="@(cfg.Faixas ? "olho" : "olho_off")" />
-                        </button>
-                    </div>
-
-                    <div class="ed-camada @(camada == "fundo" ? "sel" : "") @(cfg.Fundo ? "" : "oculta")"
-                         role="button" tabindex="0" @onclick="@(() => camada = "fundo")">
-                        <span class="ed-thumb"><IconeUi Nome="escudo" Tamanho="28" /></span>
-                        <span class="ed-nome">Fundo</span>
-                        <button type="button" class="ed-icone" aria-label="Mostrar ou esconder o fundo"
-                                @onclick="() => cfg.Fundo = !cfg.Fundo" @onclick:stopPropagation="true">
-                            <IconeUi Nome="@(cfg.Fundo ? "olho" : "olho_off")" />
-                        </button>
-                    </div>
-                </aside>
-
-                @* ---------- Paleta de cores (embaixo) ---------- *@
-                <section class="ed-painel ed-paleta" aria-label="Paleta de cores">
-                    <div class="ed-titulo">Paleta de cores <span>· aplicando em: @NomeCamada</span></div>
-                    <div class="ed-cores">
-                        @foreach (var hex in CoresPaleta)
+                        @if (!TemTexto && cfg.Simbolos.Count < EscudoConfig.MaxSimbolos)
                         {
-                            <button type="button" class="ed-cor @(IgualCor(hex) ? "sel" : "")" style="background:@hex"
-                                    aria-label="Cor @hex" @onclick="() => AplicarCor(hex)"></button>
+                            <button type="button" class="esc-botao-texto" @onclick="AdicionarTexto">+ Pôr a sigla (@SiglaAtual) no escudo</button>
                         }
-                        <label class="ed-cor ed-cor-livre" title="Outra cor">
-                            <input type="color" value="@CorAtual" @oninput="AoEscolherCor" />
-                            <IconeUi Nome="mais" Tamanho="18" />
+
+                        @if (Atual is not null)
+                        {
+                            <div class="esc-ajustes">
+                                <label class="esc-regua">
+                                    <span>Tamanho de “@NomeDe(Atual.Chave)”</span>
+                                    <input type="range" min="@EscudoConfig.TamanhoMin" max="@EscudoConfig.TamanhoMax" step="1"
+                                           @bind="Atual.Tamanho" @bind:event="oninput" />
+                                </label>
+                                <p class="esc-dica">Para mudar de lugar, segure o elemento no escudo e arraste.</p>
+                                <button type="button" class="esc-botao-texto" @onclick="Centralizar">Centralizar o elemento</button>
+                            </div>
+                        }
+
+                        @if (!Torcida.AnimacaoBloqueada(torcidaAtual))
+                        {
+                            <p class="esc-rotulo">Animação</p>
+                            <div class="esc-chaves">
+                                @Chavinha("Animar elementos", cfg.Animado, v => cfg.Animado = v)
+                            </div>
+                            @if (!AnimacoesEscudo.TemAnimavel(cfg))
+                            {
+                                <p class="esc-dica">Nenhum elemento do escudo tem animação.</p>
+                            }
+                            else
+                            {
+                                <div class="esc-anim">
+                                    <Escudo Config="@ComAnimacao()" Tamanho="64" />
+                                    <small class="esc-dica">@string.Join(", ", cfg.Simbolos.Where(x => x.Visivel).Select(x => AnimacoesEscudo.De(x.Chave)?.Nome).Where(n => n is not null).Distinct())</small>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <p class="esc-dica">A animação dos elementos libera com @Torcida.Fmt(Torcida.MinAnimacao) torcedores.</p>
+                        }
+                        break;
+
+                    case Aba.Cores:
+                        @if (corEditando is null)
+                        {
+                            <p class="esc-rotulo">Conjuntos prontos</p>
+                            @Carrossel("Conjuntos de cores", @<text>
+                                @foreach (var p in EscudoConfig.Paletas)
+                                {
+                                    <button type="button" class="esc-conjunto" title="@p.Nome" aria-label="@p.Nome"
+                                            style="background:linear-gradient(135deg, @p.Cor1 50%, @p.Cor2 50%); border-color:@p.Borda"
+                                            @onclick="() => AplicarPaleta(p)"></button>
+                                }
+                            </text>)
+
+                            <p class="esc-rotulo">Cada parte</p>
+                            <div class="esc-cores" role="group" aria-label="Cores do escudo">
+                                @foreach (var (parte, rotulo) in PartesComCor)
+                                {
+                                    <button type="button" class="esc-cor" aria-label="@($"Mudar a cor: {rotulo}")" @onclick="() => AbrirPaleta(parte)">
+                                        <span class="esc-bolinha-cor" style="background:@CorDa(parte)"></span>
+                                        <span class="esc-nome-cor">@rotulo</span>
+                                    </button>
+                                }
+                            </div>
+                            @if (cfg.Simbolos!.Count > 1)
+                            {
+                                <button type="button" class="esc-botao-texto" @onclick="UsarCorPadraoEmTodos">Elementos todos na mesma cor</button>
+                            }
+                        }
+                        else
+                        {
+                            @* A paleta: tocar muda a prévia na hora; Cancelar volta a cor de antes. *@
+                            <p class="esc-rotulo-paleta">Cor: @RotuloDa(corEditando)</p>
+                            <div class="esc-paleta" role="group" aria-label="Paleta de cores">
+                                @foreach (var cor in Paleta)
+                                {
+                                    var escolhida = string.Equals(CorDa(corEditando), cor, StringComparison.OrdinalIgnoreCase);
+                                    <button type="button" class="esc-tinta @(escolhida ? "escolhida" : "")" aria-pressed="@(escolhida ? "true" : "false")"
+                                            aria-label="@cor" style="background:@cor" @onclick="() => MudarCor(corEditando, cor)"></button>
+                                }
+                                <label class="esc-tinta esc-tinta-livre" title="Outra cor">
+                                    <input type="color" value="@CorDa(corEditando)" @oninput="AoEscolherCorLivre" aria-label="Outra cor" />
+                                    <IconeUi Nome="mais" Tamanho="16" />
+                                </label>
+                            </div>
+                            <div class="esc-botoes-paleta">
+                                <button type="button" class="botao-sec" @onclick="CancelarCor">Cancelar</button>
+                                <button type="button" class="botao" @onclick="() => corEditando = null">Confirmar</button>
+                            </div>
+                        }
+                        break;
+
+                    default:
+                        <label class="esc-campo">
+                            <span>Nome do time</span>
+                            <input value="@nomeEditado" @oninput="AoMudarNome" maxlength="@MaxNome" autocomplete="off" spellcheck="false" />
                         </label>
-                    </div>
-                </section>
+                        @if (NomeMudou)
+                        {
+                            <small class="esc-dica">Era: @nomeTime</small>
+                        }
+                        <label class="esc-campo">
+                            <span>Sigla</span>
+                            <input class="esc-sigla" value="@cfg.Sigla" @oninput="AoMudarSigla" maxlength="3"
+                                   autocapitalize="characters" autocomplete="off" spellcheck="false" />
+                            <small class="esc-dica">Até 3 letras ou números. Aparece no escudo quando ele tem o elemento Letras.</small>
+                        </label>
+                        break;
+                }
             </div>
-        </div>
 
-        @if (erro is not null)
-        {
-            <div class="erro" role="alert" style="margin-top:.8rem">@erro</div>
-        }
+            @if (erro is not null)
+            {
+                <div class="erro" role="alert">@erro</div>
+            }
 
-        <div class="ed-acoes">
-            <button type="button" class="botao-sec" @onclick="Sortear"><IconeUi Nome="dado" Tamanho="18" /> Sortear</button>
-            <button type="button" class="botao-sec" @onclick="Cancelar"><IconeUi Nome="desfazer" Tamanho="18" /> Cancelar</button>
-            <button class="botao" type="button" @onclick="Salvar" disabled="@salvando">
-                @(salvando ? "Salvando…" : "Salvar escudo")
-            </button>
+            <div class="esc-botoes">
+                <button class="botao" type="button" @onclick="Salvar" disabled="@salvando">@(salvando ? "Salvando…" : "Salvar alterações")</button>
+                <button type="button" class="esc-botao-texto" @onclick="Cancelar">@(editando ? "Cancelar" : "Pular por enquanto")</button>
+            </div>
         </div>
     </div>
 }
 
 @code {
-    private record AbaEd(string Chave, string Titulo, string Icone);
+    private enum Aba { Formas, Padroes, Elementos, Cores, Nome }
 
-    private static readonly AbaEd[] Abas =
-    {
-        new("forma", "Forma", "escudo"),
-        new("detalhes", "Detalhes", "detalhes"),
-        new("cores", "Cores", "paleta"),
-        new("elementos", "Elementos", "estrela"),
-        new("nome", "Nome", "lapis")
-    };
+    private static readonly (Aba Aba, string Titulo)[] Abas =
+    [
+        (Aba.Formas, "Formas"), (Aba.Padroes, "Padrões"), (Aba.Elementos, "Elementos"), (Aba.Cores, "Cores"), (Aba.Nome, "Nome"),
+    ];
 
-    // Elementos disponíveis (a sigla fica na seção Texto, dentro de Elementos)
+    // Elementos disponíveis (a sigla é o elemento "letras")
     private static readonly IReadOnlyList<Opcao> Elementos = EscudoConfig.SimbolosImportados;
 
-    // Mesma ideia da paleta do editor: neutros primeiro, depois as cores
-    private static readonly string[] CoresPaleta =
-    {
-        "#f4f4f4", "#0b0b0e", "#4a4c50", "#7d8083", "#3e4044",
-        "#a30f0f", "#d03a0f", "#e07d0a", "#ecc40c", "#7ed321", "#2a9a2c",
-        "#1e9e48", "#0e6b3d", "#0aa9a6", "#1b7fc7", "#0f4fb3", "#2a35c0",
-        "#5a2be0", "#8a1fa8", "#b02fc0", "#cf4a8f"
-    };
+    // A paleta do Rivvals: 3 fileiras de 8
+    private static readonly string[] Paleta =
+    [
+        "#000000", "#0b6b3a", "#1f7f73", "#0b3a82", "#ffe07a", "#ffaa5e", "#ff6b5e", "#e85ce0",
+        "#808080", "#00c853", "#00c9b1", "#0066ff", "#ffcc00", "#ff7300", "#ff2a2a", "#800080",
+        "#ffffff", "#1aff8c", "#4dfff0", "#00bfff", "#9c7a00", "#a64a00", "#be1e1e", "#520052",
+    ];
 
     private EscudoConfig? cfg;
     private string nomeTime = "";          // nome atual, gravado no banco
@@ -362,39 +301,19 @@ else
     private string? erro;
 
     private int torcidaAtual = Torcida.Inicial;
-    private string aba = "forma";
-    private string camada = "fundo";      // simbolo | contorno | faixas | fundo | faixa_inf | coroa
-    private int? ativo;                    // índice do símbolo selecionado
-    private int zoom = 100;
+    private Aba aba = Aba.Formas;
+    private int? ativo;                    // índice do elemento selecionado
+    private int LarguraPrevia = 200;
 
-    // Largura do escudo no quadro com zoom de 100%. No computador cresce para ocupar o espaço que sobra
-    // (limitada pela altura da janela e pela coluna do meio); no celular fica em 260.
-    private int baseLargura = 260;
-    private int Largura => baseLargura * zoom / 100;
-    private int? AtivoNoQuadro => camada == "simbolo" ? ativo : null;
     private bool TemTexto => cfg?.Simbolos?.Any(x => x.Chave == "letras") == true;
+    private string SiglaAtual => string.IsNullOrEmpty(cfg?.Sigla) ? EscudoConfig.SiglaDe(nomeEditado.Trim().Length > 0 ? nomeEditado.Trim() : nomeTime) : cfg!.Sigla!;
 
     private SimboloPosicionado? Atual =>
         ativo is int i && cfg?.Simbolos is not null && i >= 0 && i < cfg.Simbolos.Count ? cfg.Simbolos[i] : null;
 
     private static string NomeDe(string chave) => EscudoConfig.NomeSimbolo(chave);
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-        try
-        {
-            var w = await Js.InvokeAsync<int>("eval", "window.innerWidth");
-            var h = await Js.InvokeAsync<int>("eval", "window.innerHeight");
-            if (w <= 860) return;                                   // celular e tablet em pé: layout de uma coluna
-            var porAltura = (h - 430) / 1.2;                         // sobra de altura no quadro, menos o que fica em volta
-            var porLargura = Math.Min(w - 250, 1400) - 250 - 270 - 140;  // coluna do meio (menu do app, painéis laterais e folgas)
-            var novo = (int)Math.Clamp(Math.Min(porAltura, porLargura), 260, 520);
-            if (novo != baseLargura) { baseLargura = novo; StateHasChanged(); }
-        }
-        catch { /* sem medida: continua com 260 */ }
-    }
-
+    // ----- montagem -----
     protected override async Task OnInitializedAsync()
     {
         await Provedor.GetAuthenticationStateAsync();   // garante o perfil carregado
@@ -415,7 +334,67 @@ else
 
         cfg.NormalizarSimbolos();               // escudo antigo (um símbolo central) vira lista
         ativo = cfg.Simbolos!.Count > 0 ? 0 : null;
-        camada = ativo is null ? "fundo" : "simbolo";
+    }
+
+    // A prévia ocupa o que cabe: 200 px no celular, até 260 no computador.
+    private ElementReference painel;
+    private IJSObjectReference? moduloEscudo;
+    private bool rolagemLigada;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (cfg is null || rolagemLigada) return;
+        rolagemLigada = true;
+        try
+        {
+            var w = await Js.InvokeAsync<int>("eval", "window.innerWidth");
+            var novo = w >= 900 ? 260 : w >= 400 ? 220 : 190;
+            if (novo != LarguraPrevia) { LarguraPrevia = novo; StateHasChanged(); }
+            moduloEscudo ??= await Js.InvokeAsync<IJSObjectReference>("import", "./js/escudo.js");
+            await moduloEscudo.InvokeVoidAsync("ativarRolagemArrastando", painel);
+        }
+        catch { /* sem JS: fileiras rolam só com o dedo/barra */ }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (moduloEscudo is null) return;
+        try { await moduloEscudo.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
+
+    // ----- pedaços de tela -----
+
+    // ‹ fileira que rola para o lado › (a fileira da aba aberta é a única na tela)
+    private ElementReference fileira;
+
+    private RenderFragment Carrossel(string rotulo, RenderFragment conteudo) =>
+        @<div class="esc-carrossel">
+            <button type="button" class="esc-seta" aria-label="Voltar a lista" @onclick="() => RolarAsync(-1)">‹</button>
+            <div class="esc-fileira" role="group" aria-label="@rotulo" @ref="fileira">@conteudo</div>
+            <button type="button" class="esc-seta" aria-label="Avançar a lista" @onclick="() => RolarAsync(1)">›</button>
+        </div>;
+
+    private RenderFragment Chavinha(string rotulo, bool ligado, Action<bool> mudar) =>
+        @<button type="button" role="switch" class="esc-chave @(ligado ? "ligada" : "")" aria-checked="@(ligado ? "true" : "false")"
+                 @onclick="() => mudar(!ligado)">
+            <span class="esc-chave-trilho" aria-hidden="true"><span></span></span>
+            @rotulo
+        </button>;
+
+    private async Task RolarAsync(int direcao)
+    {
+        try
+        {
+            moduloEscudo ??= await Js.InvokeAsync<IJSObjectReference>("import", "./js/escudo.js");
+            await moduloEscudo.InvokeVoidAsync("rolarFileira", fileira, direcao);
+        }
+        catch { }
+    }
+
+    private void TrocarAba(Aba nova)
+    {
+        aba = nova;
+        corEditando = null;
     }
 
     // ----- miniaturas -----
@@ -426,7 +405,7 @@ else
         return c;
     }
 
-    private EscudoConfig ComForma(string chave) => Com(c => { c.Forma = chave; c.Simbolos = new(); });
+    private EscudoConfig ComForma(string chave) => Com(c => { c.Forma = chave; c.Simbolos = new(); c.Animado = false; });
 
     private EscudoConfig ComEstampa(string chave) => Com(c =>
     {
@@ -435,37 +414,35 @@ else
         c.Fundo = true;
         c.Simbolo = "nenhum";
         c.Simbolos = new();
+        c.Animado = false;
     });
 
-    // ----- navegação do editor -----
     private EscudoConfig ComAnimacao() { var c = cfg!.Copiar(); c.Animado = true; return c; }
 
-    private void AlternarAba(string chave) => aba = aba == chave ? "" : chave;
-    private void Zoom(int passo) => zoom = Math.Clamp(zoom + passo, 60, 160);
+    // ----- forma e padrão -----
+    private void EscolherForma(string chave) => cfg!.Forma = chave;
 
-    private void SelecionarSimbolo(int idx)
+    private void EscolherPadrao(string chave)
     {
-        ativo = idx;
-        camada = "simbolo";
+        cfg!.Padrao = chave;
+        cfg.Faixas = true;
     }
-
-    // O usuário tocou/arrastou um símbolo direto no quadro
-    private void AoEscolherNoQuadro(int? idx)
-    {
-        if (idx is null) return;
-        ativo = idx;
-        camada = "simbolo";
-    }
-
-    private void AoAlterarPosicao() { }
 
     // ----- elementos -----
     private static readonly (double x, double y, int t)[] Iniciais = { (50, 60, 28), (28, 40, 18), (72, 40, 18) };
 
+    // O usuário tocou/arrastou um elemento direto na prévia
+    private void AoEscolherNoQuadro(int? idx)
+    {
+        if (idx is null) return;
+        ativo = idx;
+        if (aba != Aba.Cores) aba = Aba.Elementos;
+    }
+
     private void AdicionarOuTrocar(string chave)
     {
         var lista = cfg!.Simbolos!;
-        if (chave == "letras" && string.IsNullOrEmpty(cfg.Sigla)) cfg.Sigla = EscudoConfig.SiglaDe(nomeTime);
+        if (chave == "letras" && string.IsNullOrEmpty(cfg.Sigla)) cfg.Sigla = SiglaAtual;
 
         if (lista.Count < EscudoConfig.MaxSimbolos)
         {
@@ -478,7 +455,6 @@ else
             Atual.Chave = chave;
             Atual.Visivel = true;
         }
-        camada = "simbolo";
     }
 
     private void AdicionarTexto() => AdicionarOuTrocar("letras");
@@ -489,89 +465,89 @@ else
         if (idx < 0 || idx >= lista.Count) return;
         lista.RemoveAt(idx);
         ativo = lista.Count > 0 ? Math.Min(idx, lista.Count - 1) : null;
-        camada = ativo is null ? "fundo" : "simbolo";
     }
 
-    private void AoMudarNome(ChangeEventArgs e) => nomeEditado = e.Value?.ToString() ?? "";
-
-    private void AoMudarSigla(ChangeEventArgs e) =>
-        cfg!.Sigla = EscudoConfig.LimparSigla(e.Value?.ToString());
-
-    private void EscolherPadrao(string chave)
+    private void Centralizar()
     {
-        cfg!.Padrao = chave;
-        cfg.Faixas = true;
-        camada = "faixas";
+        if (Atual is null) return;
+        Atual.X = 50;
+        Atual.Y = 60;
     }
 
     // ----- cores -----
-    private string CorAtual => camada switch
+    // As partes com cor, na ordem da tela: "fundo", "faixas", "contorno", "elementos", "faixa_inf", "coroa", "el:N".
+    private IEnumerable<(string Parte, string Rotulo)> PartesComCor
     {
-        "faixas" => cfg!.Cor2,
-        "contorno" => cfg!.CorBorda,
-        "simbolo" => Atual?.Cor ?? cfg!.CorSimbolo,
-        "faixa_inf" => cfg!.CorFaixa ?? cfg.CorSimbolo,
-        "coroa" => cfg!.CorCoroa ?? cfg.CorSimbolo,
-        _ => cfg!.Cor1
-    };
-
-    private string NomeCamada => camada switch
-    {
-        "faixas" => "Faixas",
-        "contorno" => "Contorno",
-        "simbolo" => Atual is null ? "Elementos" : "Elemento: " + NomeDe(Atual.Chave),
-        "faixa_inf" => "Faixa inferior",
-        "coroa" => "Coroa",
-        _ => "Fundo"
-    };
-
-    // Faixa inferior e coroa começam com a cor dos elementos até o usuário escolher uma própria
-    private string CorFaixaEd { get => cfg!.CorFaixa ?? cfg.CorSimbolo; set => cfg!.CorFaixa = value; }
-    private string CorCoroaEd { get => cfg!.CorCoroa ?? cfg.CorSimbolo; set => cfg!.CorCoroa = value; }
-
-    private void AoCorElemento(int idx, ChangeEventArgs e)
-    {
-        var v = e.Value?.ToString();
-        if (v is { Length: 7 } && v[0] == '#' && cfg!.Simbolos is not null && idx >= 0 && idx < cfg.Simbolos.Count)
-            cfg.Simbolos[idx].Cor = v.ToLowerInvariant();
-    }
-
-    private void AplicarCorATodos()
-    {
-        var cor = CorAtual;
-        foreach (var x in cfg!.Simbolos!) x.Cor = cor;
-    }
-
-    private void EscolherForma(string chave)
-    {
-        cfg!.Forma = chave;
-        // se a nova forma não tem coroa/faixa, a camada selecionada deixa de existir
-        if ((camada == "coroa" && !cfg.TemCoroa) || (camada == "faixa_inf" && !cfg.TemFaixaInferior))
-            camada = "fundo";
-    }
-
-    private bool IgualCor(string hex) => string.Equals(hex, CorAtual, StringComparison.OrdinalIgnoreCase);
-
-    private void AplicarCor(string hex)
-    {
-        switch (camada)
+        get
         {
-            case "faixas": cfg!.Cor2 = hex; break;
-            case "contorno": cfg!.CorBorda = hex; break;
-            case "simbolo":
-                if (Atual is not null) Atual.Cor = hex;     // só o elemento selecionado
-                else cfg!.CorSimbolo = hex;
-                break;
-            case "faixa_inf": cfg!.CorFaixa = hex; break;
-            case "coroa": cfg!.CorCoroa = hex; break;
-            default: cfg!.Cor1 = hex; break;
+            yield return ("fundo", "Fundo");
+            yield return ("faixas", "Faixas");
+            yield return ("contorno", "Contorno");
+            if (cfg!.TemFaixaInferior) yield return ("faixa_inf", "Faixa inferior");
+            if (cfg.TemCoroa) yield return ("coroa", "Coroa");
+            if (cfg.Simbolos!.Count == 0) yield return ("elementos", "Elementos");
+            for (var i = 0; i < cfg.Simbolos.Count; i++) yield return ($"el:{i}", NomeDe(cfg.Simbolos[i].Chave));
         }
     }
 
-    private void AoEscolherCor(ChangeEventArgs e)
+    private string? corEditando;
+    private string corAntes = "";
+
+    private string RotuloDa(string parte) => PartesComCor.FirstOrDefault(p => p.Parte == parte).Rotulo ?? "";
+
+    private SimboloPosicionado? ElementoDa(string parte) =>
+        parte.StartsWith("el:") && int.TryParse(parte[3..], out var i) && i >= 0 && i < cfg!.Simbolos!.Count ? cfg.Simbolos[i] : null;
+
+    private string CorDa(string parte) => parte switch
+    {
+        "fundo" => cfg!.Cor1,
+        "faixas" => cfg!.Cor2,
+        "contorno" => cfg!.CorBorda,
+        "faixa_inf" => cfg!.CorFaixa ?? cfg.CorSimbolo,
+        "coroa" => cfg!.CorCoroa ?? cfg.CorSimbolo,
+        "elementos" => cfg!.CorSimbolo,
+        _ => ElementoDa(parte)?.Cor ?? cfg!.CorSimbolo
+    };
+
+    private void MudarCor(string parte, string cor)
+    {
+        switch (parte)
+        {
+            case "fundo": cfg!.Cor1 = cor; cfg.Fundo = true; break;
+            case "faixas": cfg!.Cor2 = cor; break;
+            case "contorno": cfg!.CorBorda = cor; break;
+            case "faixa_inf": cfg!.CorFaixa = cor; break;
+            case "coroa": cfg!.CorCoroa = cor; break;
+            case "elementos": cfg!.CorSimbolo = cor; break;
+            default:
+                if (ElementoDa(parte) is { } el) el.Cor = cor;
+                break;
+        }
+    }
+
+    private void AbrirPaleta(string parte)
+    {
+        corEditando = parte;
+        corAntes = CorDa(parte);
+    }
+
+    private void CancelarCor()
+    {
+        if (corEditando is { } parte) MudarCor(parte, corAntes);
+        corEditando = null;
+    }
+
+    private void AoEscolherCorLivre(ChangeEventArgs e)
     {
         var v = e.Value?.ToString();
-        if (v is { Length: 7 } && v[0] == '#') AplicarCor(v.ToLowerInvariant());
+        if (corEditando is not null && v is { Length: 7 } && v[0] == '#') MudarCor(corEditando, v.ToLowerInvariant());
+    }
+
+    private void UsarCorPadraoEmTodos()
+    {
+        var cor = Atual?.Cor ?? cfg!.Simbolos!.FirstOrDefault()?.Cor ?? cfg!.CorSimbolo;
+        cfg!.CorSimbolo = cor;
+        foreach (var x in cfg.Simbolos!) x.Cor = null;
     }
 
     private void AplicarPaleta(Paleta p)
@@ -586,12 +562,18 @@ else
         foreach (var x in cfg.Simbolos ?? new()) x.Cor = null;
     }
 
+    // ----- nome e sigla -----
+    private void AoMudarNome(ChangeEventArgs e) => nomeEditado = e.Value?.ToString() ?? "";
+
+    private void AoMudarSigla(ChangeEventArgs e) => cfg!.Sigla = EscudoConfig.LimparSigla(e.Value?.ToString());
+
     // ----- ações -----
     private void Sortear()
     {
         cfg = EscudoConfig.Aleatorio(nomeEditado.Trim().Length > 0 ? nomeEditado.Trim() : nomeTime, torcidaAtual);
-        ativo = 0;
-        camada = "simbolo";
+        cfg.NormalizarSimbolos();
+        ativo = cfg.Simbolos!.Count > 0 ? 0 : null;
+        corEditando = null;
     }
 
     private async Task Salvar()
@@ -599,7 +581,8 @@ else
         erro = null;
         if (cfg!.Simbolos!.Any(x => x.Chave == "letras") && string.IsNullOrEmpty(cfg.Sigla))
         {
-            erro = "Digite a sigla do time (em Elementos, na opção Texto) ou remova o texto do escudo.";
+            erro = "Digite a sigla do time (na aba Nome) ou tire as letras do escudo.";
+            aba = Aba.Nome;
             return;
         }
 
@@ -607,7 +590,7 @@ else
         if (NomeMudou && (novoNome.Length < 2 || novoNome.Length > MaxNome))
         {
             erro = $"O nome do time precisa ter entre 2 e {MaxNome} caracteres.";
-            aba = "nome";
+            aba = Aba.Nome;
             return;
         }
 

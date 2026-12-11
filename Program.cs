@@ -45,6 +45,7 @@ builder.Services.AddScoped<ServicoEscalacao>();
 builder.Services.AddScoped<ServicoHistorico>();
 builder.Services.AddScoped<ServicoTemporada>();
 builder.Services.AddScoped<ServicoZoomFoto>();
+builder.Services.AddScoped<ServicoEstatisticas>();
 
 var host = builder.Build();
 

@@ -1,0 +1,137 @@
+@page "/regras"
+@attribute [Authorize]
+
+@*
+    As regras completas do Cartola (no estilo das "Regras da Panela" do Rivvals): quanto vale cada lance da súmula,
+    os pontos automáticos, a escalação (capitão, técnico, preços e valorização) e a torcida.
+    Os números vêm de Models/RegrasPontuacao, Valorizacao e Torcida (que espelham o banco).
+*@
+
+<PageTitle>Regras · Cartola dos Amigos</PageTitle>
+
+<div class="pagina regras-pag">
+    <h1>Regras</h1>
+    <p class="suave regras-intro">Como cada atleta pontua na súmula e como o seu time soma pontos, valoriza e ganha torcida.</p>
+
+    <nav class="regras-atalhos" aria-label="Partes das regras">
+        <a href="regras#lances">Lances</a>
+        <a href="regras#automaticos">Automáticos</a>
+        <a href="regras#escalacao">Escalação</a>
+        <a href="regras#valorizacao">Valorização</a>
+        <a href="regras#torcida">Torcida</a>
+    </nav>
+
+    <section class="regras-bloco" id="lances" aria-labelledby="t-lances">
+        <h2 id="t-lances">Lances da súmula</h2>
+        <p class="suave">Cada lance marcado na súmula vale estes pontos para quem fez.</p>
+        <ul class="regras-lista">
+            @foreach (var r in RegrasPontuacao.Lances)
+            {
+                <li>
+                    <IconeLance Chave="@(r.Chave ?? "")" Tamanho="30" />
+                    <span class="regras-nome">
+                        <strong>@r.Nome</strong>
+                        @if (r.Detalhe is not null)
+                        {
+                            <small>@r.Detalhe</small>
+                        }
+                    </span>
+                    <span class="regras-valor @(r.Pontos < 0 ? "negativo" : "positivo")">@RegrasPontuacao.ComSinal(r.Pontos)</span>
+                </li>
+            }
+        </ul>
+    </section>
+
+    <section class="regras-bloco" id="automaticos" aria-labelledby="t-auto">
+        <h2 id="t-auto">Pontos automáticos</h2>
+        <p class="suave">Não são lances: o app calcula sozinho pelo placar, para quem estava presente na súmula.</p>
+        <ul class="regras-lista">
+            @foreach (var r in RegrasPontuacao.Automaticos)
+            {
+                <li>
+                    <span class="regras-bola" aria-hidden="true"><IconeUi Nome="bola" Tamanho="18" /></span>
+                    <span class="regras-nome">
+                        <strong>@r.Nome</strong>
+                        @if (r.Detalhe is not null)
+                        {
+                            <small>@r.Detalhe</small>
+                        }
+                    </span>
+                    <span class="regras-valor @(r.Pontos < 0 ? "negativo" : "positivo")">@RegrasPontuacao.ComSinal(r.Pontos)</span>
+                </li>
+            }
+            <li>
+                <span class="regras-bola" aria-hidden="true"><IconeUi Nome="pessoas" Tamanho="18" /></span>
+                <span class="regras-nome">
+                    <strong>Técnico</strong>
+                    <small>a média do time dele (Vermelho ou Amarelo): a soma dos pontos dos atletas desse time dividida por quantos jogaram. Se ele jogou a partida, não pontua como técnico.</small>
+                </span>
+                <span class="regras-valor">média</span>
+            </li>
+        </ul>
+        <p class="suave regras-nota">Quem ficou fora da súmula (ausente) faz 0 ponto.</p>
+    </section>
+
+    <section class="regras-bloco" id="escalacao" aria-labelledby="t-esc">
+        <h2 id="t-esc">Escalação</h2>
+        <ul class="regras-texto">
+            <li>Você tem <strong>@Formato.Moeda(Valorizacao.Orcamento)</strong> para montar o time: o preço dos escalados não pode passar disso.</li>
+            <li>Preencha todas as vagas do campo, escolha o técnico e um <strong>capitão</strong>: os pontos do capitão valem <strong>×@RegrasPontuacao.MultiplicadorCapitao.ToString("0.#", new System.Globalization.CultureInfo("pt-BR"))</strong>.</li>
+            <li>O mercado fecha quando a partida começa. A escalação só vale se foi salva antes disso.</li>
+            <li>Os pontos do seu time na rodada são a soma dos pontos dos escalados (o capitão com o bônus) mais os do técnico.</li>
+        </ul>
+
+        <h3>Preço inicial</h3>
+        <ul class="regras-precos">
+            @foreach (var (posicao, preco) in RegrasPontuacao.PrecoInicial)
+            {
+                <li><span>@posicao</span><strong>@Formato.Moeda(preco)</strong></li>
+            }
+            <li><span>Técnico</span><strong>grátis</strong></li>
+        </ul>
+        <p class="suave regras-nota">Quem joga em mais de uma posição fica com o preço da mais barata.</p>
+    </section>
+
+    <section class="regras-bloco" id="valorizacao" aria-labelledby="t-val">
+        <h2 id="t-val">Valorização</h2>
+        <ul class="regras-texto">
+            <li>Depois de cada rodada, quem faz <strong>mais pontos que a própria média</strong> valoriza; quem faz menos desvaloriza; quem faz exatamente a média não muda.</li>
+            <li>A variação é de <strong>@Formato.Moeda(Valorizacao.ReaisPorPonto)</strong> por ponto de diferença, no máximo <strong>@((Valorizacao.LimitePorRodada * 100).ToString("0"))%</strong> do valor do atleta por rodada.</li>
+            <li>No primeiro jogo ainda não há média para comparar: o preço não muda.</li>
+            <li>Nenhum atleta fica abaixo de <strong>@Formato.Moeda(Valorizacao.ValorMinimo)</strong>.</li>
+        </ul>
+    </section>
+
+    <section class="regras-bloco" id="torcida" aria-labelledby="t-torc">
+        <h2 id="t-torc">Torcida</h2>
+        <ul class="regras-texto">
+            <li>Todo time começa com <strong>@Torcida.Fmt(Torcida.Inicial)</strong> torcedores. A torcida só cresce, nunca cai.</li>
+            <li><strong>Estreia:</strong> +@Torcida.Estreia na primeira rodada em que você estiver escalado.</li>
+            <li><strong>Acima da média:</strong> se o time fizer mais pontos que a média das suas rodadas anteriores, ganha (diferença × @Torcida.PorPonto) torcedores, no máximo +@Torcida.TetoRodada por rodada.</li>
+            <li><strong>Sequência:</strong> a cada @Torcida.SequenciaTam rodadas seguidas acima da média, +@Torcida.BonusSequencia.</li>
+            <li>A rodada só conta se a escalação foi salva antes do horário da partida.</li>
+        </ul>
+
+        <h3>Conquistas</h3>
+        <ul class="regras-lista compacta">
+            @foreach (var c in Torcida.Conquistas)
+            {
+                <li>
+                    <span class="regras-nome"><strong>@c.Nome</strong><small>@c.Descricao</small></span>
+                    <span class="regras-valor positivo">+@Torcida.Fmt(c.Bonus)</span>
+                </li>
+            }
+        </ul>
+
+        <h3>O que a torcida libera</h3>
+        <ul class="regras-lista compacta">
+            @foreach (var n in Torcida.Niveis)
+            {
+                <li>
+                    <span class="regras-nome"><strong>@n.Nome</strong><small>@string.Join(" · ", n.Recompensas)</small></span>
+                    <span class="regras-valor">@Torcida.Fmt(n.Minimo)</span>
+                </li>
+            }
+        </ul>
+    </section>
+</div>

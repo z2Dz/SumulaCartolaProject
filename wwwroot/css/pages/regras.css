@@ -1,0 +1,156 @@
+/* Tela Regras (Pages/Regras.razor), no estilo das "Regras da Panela" do Rivvals. */
+.regras-pag {
+    max-width: 46rem;
+}
+
+.regras-intro {
+    margin-top: -.25rem;
+}
+
+.regras-atalhos {
+    display: flex;
+    gap: .5rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: .75rem 0 1rem;
+    padding-bottom: .25rem;
+}
+
+    .regras-atalhos a {
+        flex: 0 0 auto;
+        padding: .35rem .85rem;
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-radius: 999px;
+        color: var(--texto);
+        font-size: .85rem;
+        font-weight: 700;
+        text-decoration: none;
+    }
+
+        .regras-atalhos a:hover {
+            border-color: var(--acento);
+        }
+
+.regras-bloco {
+    margin-bottom: 1rem;
+    padding: 1rem 1.1rem;
+    background: var(--cartao);
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: var(--raio);
+    scroll-margin-top: 1rem;
+}
+
+    .regras-bloco h2 {
+        margin: 0 0 .25rem;
+        font-size: 1.1rem;
+    }
+
+    .regras-bloco h3 {
+        margin: 1rem 0 .4rem;
+        font-size: .95rem;
+    }
+
+    .regras-bloco > p.suave {
+        margin: 0 0 .6rem;
+        font-size: .88rem;
+    }
+
+.regras-lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+}
+
+    .regras-lista li {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        padding: .55rem 0;
+        border-top: 1px solid rgba(255, 255, 255, .06);
+    }
+
+        .regras-lista li:first-child {
+            border-top: none;
+        }
+
+    .regras-lista.compacta li {
+        padding: .4rem 0;
+    }
+
+.regras-bola {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    color: var(--suave);
+}
+
+.regras-nome {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+}
+
+    .regras-nome small {
+        color: var(--suave);
+        font-size: .78rem;
+    }
+
+.regras-valor {
+    flex-shrink: 0;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: var(--suave);
+}
+
+    .regras-valor.positivo {
+        color: var(--acento);
+    }
+
+    .regras-valor.negativo {
+        color: #ff6b63;
+    }
+
+.regras-texto {
+    margin: .25rem 0 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: .4rem;
+    font-size: .92rem;
+}
+
+.regras-precos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: .5rem;
+}
+
+    .regras-precos li {
+        display: grid;
+        padding: .5rem .7rem;
+        background: rgba(255, 255, 255, .04);
+        border-radius: 12px;
+        font-size: .85rem;
+    }
+
+        .regras-precos li span {
+            color: var(--suave);
+        }
+
+.regras-nota {
+    margin: .6rem 0 0;
+    font-size: .8rem;
+}
+
+/* "Ver todas as regras" no "?" da Escalação */
+.regras-link-todas {
+    display: inline-block;
+    margin-top: .5rem;
+    color: var(--acento);
+    font-weight: 800;
+}

@@ -1,0 +1,108 @@
+@*
+    O topo de uma partida, igual em Presença, Times e Súmula (vindo do AbasDoJogo do Rivvals):
+      - num quadro só: a rodada e o dia, a hora e a situação ("20:00 · Vermelho x Amarelo · Agendada");
+      - "Outra partida": troca a partida (some quando há mudança sem salvar: TrocaBloqueada);
+      - as abas Presença | Times | Súmula, na ordem do dia.
+    Presença e Times são a mesma página (AdminChegada): trocam sem recarregar (OnAba). A Súmula é outra página (link).
+
+    Uso: <TopoDaPartida Partidas="partidas" PartidaId="id" Aba="presenca" OnTrocarPartida="..." OnAba="..." />
+*@
+
+@if (Atual is { } p)
+{
+    <section class="tp-quadro" aria-label="Partida">
+        <div class="tp-topo">
+            <strong class="tp-titulo">@Titulo(p)</strong>
+            <span class="tp-detalhe">
+                @(p.DataHora is { } d ? $"{d:HH:mm} · " : "")Vermelho x Amarelo ·
+                <span class="tp-status @p.Status">@p.StatusRotulo</span>
+            </span>
+            @if (Partidas.Count > 1)
+            {
+                <label class="tp-outra">
+                    <span>Outra partida</span>
+                    <select disabled="@TrocaBloqueada" @onchange="Trocar" aria-label="Escolher outra partida">
+                        @foreach (var x in Partidas)
+                        {
+                            <option value="@x.Id" selected="@(x.Id == p.Id)">@x.Titulo</option>
+                        }
+                    </select>
+                </label>
+                @if (TrocaBloqueada)
+                {
+                    <small class="tp-aviso">Salve ou descarte as mudanças para trocar de partida.</small>
+                }
+            }
+        </div>
+
+        <nav class="tp-abas" aria-label="Partes da partida">
+            @foreach (var (chave, rotulo, rota) in Abas)
+            {
+                var c = chave;
+                var ativa = Aba == c;
+                @if (OnAba.HasDelegate && c != "sumula" && Aba != "sumula")
+                {
+                    <button type="button" class="tp-aba @(ativa ? "ativa" : "")" aria-current="@(ativa ? "page" : null)" @onclick="() => OnAba.InvokeAsync(c)">
+                        @rotulo
+                        @if (c == "times" && SemTime > 0)
+                        {
+                            <span class="tp-contador" title="Sem time">@SemTime</span>
+                        }
+                    </button>
+                }
+                else
+                {
+                    <a class="tp-aba @(ativa ? "ativa" : "")" aria-current="@(ativa ? "page" : null)" href="@($"{rota}?partida={p.Id}")">
+                        @rotulo
+                        @if (c == "times" && SemTime > 0)
+                        {
+                            <span class="tp-contador" title="Sem time">@SemTime</span>
+                        }
+                    </a>
+                }
+            }
+        </nav>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<PartidaResumo> Partidas { get; set; } = new();
+    [Parameter, EditorRequired] public Guid PartidaId { get; set; }
+
+    /// <summary>"presenca", "times" ou "sumula".</summary>
+    [Parameter, EditorRequired] public string Aba { get; set; } = "presenca";
+
+    [Parameter] public EventCallback<Guid> OnTrocarPartida { get; set; }
+
+    /// <summary>Troca de aba sem sair da página (Presença ↔ Times). Sem isto, as abas são links.</summary>
+    [Parameter] public EventCallback<string> OnAba { get; set; }
+
+    [Parameter] public bool TrocaBloqueada { get; set; }
+
+    /// <summary>Quantos chegaram e ainda não têm time (o número na aba Times).</summary>
+    [Parameter] public int SemTime { get; set; }
+
+    private static readonly (string Chave, string Rotulo, string Rota)[] Abas =
+    [
+        ("presenca", "Presença", "admin/chegada"),
+        ("times", "Times", "admin/times"),
+        ("sumula", "Súmula", "admin/sumula"),
+    ];
+
+    private PartidaResumo? Atual => Partidas.FirstOrDefault(x => x.Id == PartidaId);
+
+    // "Rodada 12 · sáb, 06/12"
+    private static string Titulo(PartidaResumo p)
+    {
+        var rodada = p.Rodada is { } r ? $"Rodada {r}" : "Partida";
+        if (p.DataHora is not { } d) return rodada;
+        var dia = d.ToString("ddd", new System.Globalization.CultureInfo("pt-BR")).TrimEnd('.');
+        return $"{rodada} · {dia}, {d:dd/MM}";
+    }
+
+    private async Task Trocar(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id) && id != PartidaId)
+            await OnTrocarPartida.InvokeAsync(id);
+    }
+}

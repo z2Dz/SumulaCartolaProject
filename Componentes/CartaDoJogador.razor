@@ -1,0 +1,92 @@
+@using SumulaCartolaProject.Models
+@*
+    A CARTA DE JOGADOR (trazida do Rivvals, 11/12/2026): a nota geral (a média das 5 notas do radar), a posição
+    principal, a foto, o nome, as 5 notas e, embaixo, até 3 números da temporada (no lugar das medalhas do Rivvals,
+    que o AFC Cartola não tem por atleta). No canto, o escudo do clube da pessoa (no Rivvals, o logo do app).
+
+    A cor vem da nota geral (NivelDaCarta): bronze até 74, prata 75 a 84, ouro 85 a 89 e especial de 90 para cima.
+    Sem nota (nenhum jogo com súmula lance a lance): bronze, com "–".
+    ChildContent: os atalhos embaixo da carta (no Perfil, "Escolher silhueta").
+*@
+
+<section class="cj-carta cj-@Nivel" aria-label="Carta de @Nome">
+    <div class="cj-alto">
+        <div>
+            <span class="cj-nota">@(Geral?.ToString() ?? "–")</span>
+            <span class="cj-posicao">@(Posicoes.Count > 0 ? PosicoesAtleta.Sigla(Posicoes[0]) : "—")</span>
+        </div>
+        @if (Escudo is not null)
+        {
+            <span class="cj-escudo" aria-hidden="true"><Escudo Config="Escudo" Tamanho="40" /></span>
+        }
+        else
+        {
+            <span class="cj-nivel">@NomeDoNivel(Nivel)</span>
+        }
+    </div>
+
+    <span class="cj-foto">
+        <FotoJogador Nome="@Nome" FotoUrl="@FotoUrl" Posicoes="@Posicoes" Tamanho="104" Ampliavel="@(!string.IsNullOrWhiteSpace(FotoUrl) && !Silhuetas.EhSilhueta(FotoUrl))" />
+        @Lapis
+    </span>
+
+    <h2 class="cj-nome">@Nome</h2>
+
+    <div class="cj-notas">
+        @for (var i = 0; i < AtributosDoAtleta.Lista.Count; i++)
+        {
+            var nota = Notas is not null && i < Notas.Length ? Notas[i] : null;
+            <div title="@AtributosDoAtleta.Lista[i].Nome"><b>@(nota?.ToString() ?? "–")</b><small>@AtributosDoAtleta.Lista[i].Sigla</small></div>
+        }
+    </div>
+
+    @if (Numeros.Count > 0)
+    {
+        <div class="cj-numeros">
+            @foreach (var (valor, rotulo) in Numeros.Take(3))
+            {
+                <div><b>@valor</b><small>@rotulo</small></div>
+            }
+        </div>
+    }
+
+    @if (ChildContent is not null)
+    {
+        <div class="cj-acoes">@ChildContent</div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Nome { get; set; } = "";
+    [Parameter] public string? FotoUrl { get; set; }
+    [Parameter] public List<string> Posicoes { get; set; } = new();
+    /// <summary>As 5 notas do radar (AtributosDoAtleta.Do), na ordem da Lista. null = sem súmula lance a lance.</summary>
+    [Parameter] public int?[]? Notas { get; set; }
+    [Parameter] public EscudoConfig? Escudo { get; set; }
+    /// <summary>Até 3 números embaixo ("23" / "Gols").</summary>
+    [Parameter] public List<(string Valor, string Rotulo)> Numeros { get; set; } = new();
+    /// <summary>Um botão por cima da foto (o lápis da silhueta).</summary>
+    [Parameter] public RenderFragment? Lapis { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private int? Geral => Notas is null ? null : AtributosDoAtleta.Geral(Notas);
+
+    private string Nivel => NivelDaCarta(Geral);
+
+    /// <summary>A cor da carta pela nota geral (igual ao Rivvals).</summary>
+    public static string NivelDaCarta(int? notaGeral) => notaGeral switch
+    {
+        >= 90 => "especial",
+        >= 85 => "ouro",
+        >= 75 => "prata",
+        _ => "bronze",
+    };
+
+    public static string NomeDoNivel(string nivel) => nivel switch
+    {
+        "especial" => "Especial",
+        "ouro" => "Ouro",
+        "prata" => "Prata",
+        _ => "Bronze",
+    };
+}

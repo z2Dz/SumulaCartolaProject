@@ -1,0 +1,132 @@
+@using System.Globalization
+@*
+    Gráfico de radar dos atributos (vindo do Rivvals): um pentágono com um eixo por atributo (0 no meio,
+    100 na ponta), a área do atleta em verde e, se tiver, a de comparação em amarelo. Na ponta de cada eixo,
+    a sigla e a nota numa etiqueta colorida. Nota vazia: "–".
+    Com Explicacoes, tocar numa sigla mostra o que conta para aquele atributo.
+*@
+<div class="radar">
+    @if (Explicacoes is not null && escolhido is { } e && e < Explicacoes.Count)
+    {
+        <div class="radar-explicacao" aria-live="polite">
+            <strong>@Eixos[e].Nome (@Eixos[e].Sigla)</strong>
+            <span>@Explicacoes[e]</span>
+        </div>
+    }
+
+    <svg viewBox="0 0 300 240" role="img" aria-label="@TextoAcessivel">
+        <polygon class="radar-fundo" points="@Pontos(_ => 100)" />
+        <polygon class="radar-anel" points="@Pontos(_ => 66)" />
+        <polygon class="radar-anel" points="@Pontos(_ => 33)" />
+        @for (var i = 0; i < Eixos.Count; i++)
+        {
+            var (x, y) = Ponto(i, 100);
+            <line class="radar-eixo" x1="@Num(Cx)" y1="@Num(Cy)" x2="@Num(x)" y2="@Num(y)" />
+        }
+
+        @if (Comparacao is not null)
+        {
+            <polygon class="radar-area-comparacao" points="@Pontos(i => Comparacao.ElementAtOrDefault(i) ?? 0)" />
+        }
+        <polygon class="radar-area-atleta" points="@Pontos(i => Valores.ElementAtOrDefault(i) ?? 0)" />
+
+        @for (var i = 0; i < Eixos.Count; i++)
+        {
+            var eixo = i;
+            @if (Explicacoes is not null)
+            {
+                <g class="radar-rotulo @(escolhido == eixo ? "escolhido" : "")" role="button" tabindex="0"
+                   aria-label="O que conta em @Eixos[eixo].Nome" aria-pressed="@(escolhido == eixo ? "true" : "false")"
+                   @onclick="() => Alternar(eixo)" @onkeydown="ev => Tecla(ev, eixo)">
+                    @((MarkupString)Rotulo(eixo))
+                </g>
+            }
+            else
+            {
+                @((MarkupString)Rotulo(eixo))
+            }
+        }
+    </svg>
+
+    @if (Comparacao is not null && NomeComparacao is not null)
+    {
+        <ul class="radar-legenda">
+            <li><span class="marca atleta" aria-hidden="true"></span>@Nome</li>
+            <li><span class="marca comparacao" aria-hidden="true"></span>@NomeComparacao</li>
+        </ul>
+    }
+</div>
+
+@code {
+    /// <summary>Sigla e nome de cada eixo, de cima e no sentido do relógio.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Sigla, string Nome)> Eixos { get; set; } = [];
+
+    /// <summary>Notas de 0 a 100 na ordem dos eixos. null = sem nota ("–").</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<int?> Valores { get; set; } = [];
+
+    /// <summary>A área amarela (outro atleta). Vazio: não desenha.</summary>
+    [Parameter] public IReadOnlyList<int?>? Comparacao { get; set; }
+
+    [Parameter] public string Nome { get; set; } = "";
+    [Parameter] public string? NomeComparacao { get; set; }
+
+    /// <summary>O que conta em cada atributo. Com isto, as siglas viram botões.</summary>
+    [Parameter] public IReadOnlyList<string>? Explicacoes { get; set; }
+
+    private int? escolhido;
+
+    private void Alternar(int eixo) => escolhido = escolhido == eixo ? null : eixo;
+
+    private void Tecla(KeyboardEventArgs e, int eixo)
+    {
+        if (e.Key is "Enter" or " ") Alternar(eixo);
+    }
+
+    // Centro e raio do pentágono (o desenho tem 300 x 240: sobra dos lados para as siglas).
+    private const double Cx = 150, Cy = 126, Raio = 84;
+
+    private (double X, double Y) Ponto(int eixo, double valor)
+    {
+        var angulo = (-90 + 360.0 * eixo / Math.Max(Eixos.Count, 1)) * Math.PI / 180;
+        var r = Raio * Math.Clamp(valor, 0, 100) / 100;
+        return (Cx + r * Math.Cos(angulo), Cy + r * Math.Sin(angulo));
+    }
+
+    private string Pontos(Func<int, double> valor) =>
+        string.Join(" ", Enumerable.Range(0, Eixos.Count).Select(i => { var (x, y) = Ponto(i, valor(i)); return $"{Num(x)},{Num(y)}"; }));
+
+    // "ATT [37]" do lado de fora da ponta. <text> é palavra reservada do Razor: vai pronto (MarkupString).
+    private string Rotulo(int i)
+    {
+        var (px, py) = Ponto(i, 100);
+        var nota = Valores.ElementAtOrDefault(i);
+        var texto = nota?.ToString(CultureInfo.InvariantCulture) ?? "–";
+        var sigla = System.Net.WebUtility.HtmlEncode(Eixos[i].Sigla);
+        const double larguraSigla = 24, larguraEtiqueta = 24, altura = 17, folga = 4;
+        var total = larguraSigla + folga + larguraEtiqueta;
+
+        var lado = Math.Abs(px - Cx) < 1 ? 0 : px > Cx ? 1 : -1;
+        var meioY = py + (py < Cy - 1 ? -14 : py > Cy + 1 ? 14 : 0);
+        var x0 = lado switch { 0 => px - total / 2, 1 => px + 10, _ => px - 10 - total };
+        var (xSigla, xEtiqueta) = lado == 1 ? (x0 + larguraEtiqueta + folga, x0) : (x0, x0 + larguraSigla + folga);
+
+        return
+            $"<text x=\"{Num(xSigla + larguraSigla / 2)}\" y=\"{Num(meioY + 4)}\" text-anchor=\"middle\" class=\"radar-sigla\">{sigla}</text>" +
+            $"<rect x=\"{Num(xEtiqueta)}\" y=\"{Num(meioY - altura / 2)}\" width=\"{Num(larguraEtiqueta)}\" height=\"{Num(altura)}\" rx=\"3\" style=\"fill: {CorDa(nota)}\" />" +
+            $"<text x=\"{Num(xEtiqueta + larguraEtiqueta / 2)}\" y=\"{Num(meioY + 4)}\" text-anchor=\"middle\" class=\"radar-nota\">{texto}</text>";
+    }
+
+    private static string CorDa(int? nota) => nota switch
+    {
+        null => "var(--suave)",
+        < 50 => "var(--atributo-fraco)",
+        < 70 => "var(--atributo-medio)",
+        < 80 => "var(--atributo-bom)",
+        _ => "var(--atributo-otimo)",
+    };
+
+    private string TextoAcessivel =>
+        $"Atributos de {Nome}: " + string.Join(", ", Eixos.Select((e, i) => $"{e.Nome} {Valores.ElementAtOrDefault(i)?.ToString() ?? "sem nota"}"));
+
+    private static string Num(double valor) => valor.ToString("0.#", CultureInfo.InvariantCulture);
+}

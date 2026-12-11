@@ -54,10 +54,19 @@
                         <div class="atl-nome">
                             <strong>@atl.Nome</strong>
                             <small>@(atl.Posicoes.Count == 0 ? "sem posição" : atl.PosicoesTexto)</small>
+                            @if (ContaDe(atl.Id) is { } conta)
+                            {
+                                <small class="atl-conta"><IconeUi Nome="usuario" Tamanho="13" /> @@@conta.NomeUsuario</small>
+                            }
                         </div>
                         <button type="button" class="atl-ativo @(atl.Ativo ? "on" : "")" disabled="@(ocupado == atl.Id)"
                                 title="Ativo no mercado do Cartola" @onclick="() => AlternarAtivo(atl)">
                             @(atl.Ativo ? "Ativo" : "Inativo")
+                        </button>
+                        <button type="button" class="adm-icone @(ContaDe(atl.Id) is null ? "" : "on")" disabled="@(contas is null)"
+                                aria-label="Conta de @atl.Nome" title="@(contas is null ? "Rode a migração 0002 para vincular contas" : "Vincular conta")"
+                                @onclick="() => vinculando = atl">
+                            <IconeUi Nome="usuario" Tamanho="18" />
                         </button>
                         <button type="button" class="adm-icone" aria-label="Editar @atl.Nome" title="Editar" @onclick="() => editando = atl">
                             <IconeUi Nome="lapis" Tamanho="18" />
@@ -78,6 +87,11 @@
     <EditarAtleta Atleta="editando" MostrarAtivo="true" OnSalvo="AoEditado" OnFechar="() => editando = null" />
 }
 
+@if (vinculando is not null && contas is not null)
+{
+    <VincularConta Atleta="vinculando" Contas="contas" OnSalvo="AoVincular" OnFechar="() => vinculando = null" />
+}
+
 @code {
     private List<AtletaResumo> atletas = new();
     private string busca = "", filtro = "todos";
@@ -85,6 +99,11 @@
     private string? erro, aviso;
     private AtletaResumo? editando;
     private Guid? ocupado;
+    private AtletaResumo? vinculando;
+    /// <summary>Contas de usuário. Null = migração 0002 ainda não aplicada (o botão de vincular fica desligado).</summary>
+    private List<ContaUsuario>? contas;
+
+    private ContaUsuario? ContaDe(Guid atletaId) => contas?.FirstOrDefault(c => c.AtletaId == atletaId);
 
     private List<AtletaResumo> Filtrados => atletas
         .Where(a => filtro == "todos" || (filtro == "ativos") == a.Ativo)
@@ -97,6 +116,8 @@
     {
         try { atletas = await Servico.ListarAtletasTodosAsync(); }
         catch (ErroAdminException ex) { erro = ex.Message; }
+        try { contas = await Servico.ListarContasAsync(); }
+        catch (ErroAdminException) { contas = null; }   // sem a migração 0002 o resto da tela continua funcionando
         carregando = false;
     }
 
@@ -123,6 +144,25 @@
         editando = null;
         erro = null;
         aviso = $"{novo.Nome} atualizado.";
+    }
+
+    private void AoVincular(Guid? usuarioId)
+    {
+        if (contas is null || vinculando is null) return;
+        var atl = vinculando;
+        foreach (var c in contas.Where(c => c.AtletaId == atl.Id)) { c.AtletaId = null; c.AtletaNome = null; }
+        if (usuarioId is { } id && contas.FirstOrDefault(c => c.Id == id) is { } nova)
+        {
+            nova.AtletaId = atl.Id;
+            nova.AtletaNome = atl.Nome;
+            aviso = $"{atl.Nome} agora está vinculado a @{nova.NomeUsuario}.";
+        }
+        else
+        {
+            aviso = $"{atl.Nome} não tem mais conta vinculada.";
+        }
+        erro = null;
+        vinculando = null;
     }
 
     private async Task AlternarAtivo(AtletaResumo a)

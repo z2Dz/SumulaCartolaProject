@@ -136,3 +136,65 @@
     outline: 2px solid var(--branco);
     outline-offset: 1px;
 }
+
+/* Campo de senha com o olho para mostrar/esconder (Componentes/CampoSenha.razor) */
+.campo-senha {
+    position: relative;
+    display: block;
+}
+
+    .campo-senha input {
+        width: 100%;
+        box-sizing: border-box;
+        padding-right: 3rem;
+    }
+
+.campo-senha-olho {
+    position: absolute;
+    top: 50%;
+    right: .35rem;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--suave);
+    cursor: pointer;
+}
+
+    .campo-senha-olho:hover,
+    .campo-senha-olho:focus-visible {
+        color: var(--texto);
+        background: rgba(255, 255, 255, .06);
+    }
+
+/* "Esqueci minha senha" e "Voltar para o login" */
+.login-link {
+    align-self: center;
+    padding: .4rem .6rem;
+    border: none;
+    background: none;
+    color: var(--acento);
+    font: inherit;
+    font-size: .9rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.login-ok {
+    padding: .7rem .8rem;
+    border-radius: 10px;
+    background: rgba(25, 201, 138, .12);
+    color: var(--texto);
+    font-size: .9rem;
+}
+
+.login-explica {
+    margin: 0;
+    color: var(--suave);
+    font-size: .9rem;
+}

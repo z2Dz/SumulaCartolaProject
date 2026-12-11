@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SumulaCartolaProject.Models;
 
@@ -154,7 +154,7 @@ public class ServicoMercado(Supabase.Client supabase)
     /// </summary>
     private static string Setor(string? posicao)
     {
-        var siglas = (posicao ?? "").Split('/', ',', ' ', StringSplitOptions.RemoveEmptyEntries)
+        var siglas = (posicao ?? "").Split(new[] { '/', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(x => PosicoesAtleta.Sigla(x)).ToHashSet();
         if (siglas.Overlaps(new[] { "GOL", "LAT", "ZAG" })) return "DF";
         if (siglas.Contains("MEI")) return "MC";
@@ -335,7 +335,7 @@ public class ServicoMercado(Supabase.Client supabase)
         var todos = new (string Rotulo, int Qtd)[]
         {
             ("Gols", l.Gols), ("Assist.", l.Assistencias), ("Desarmes", l.Desarmes), ("Defesas", l.Defesas),
-            ("Chutes", l.ChutesGol), ("Passes", l.PassesCertos), ("Faltas", l.FaltasCometidas),
+            ("Chutes", l.ChutesGol), ("Passes", l.PassesCertos), ("Passes errados", l.PassesErrados), ("Faltas", l.FaltasCometidas),
             ("Pên. com.", l.PenaltisCometidos), ("Pên. perd.", l.PenaltisPerdidos), ("G. contra", l.GolsContra),
             ("Amarelos", l.Amarelos), ("Azuis", l.Azuis), ("Vermelhos", l.Vermelhos)
         };
@@ -407,7 +407,8 @@ public class ServicoMercado(Supabase.Client supabase)
             PenaltisPerdidos = Int(a["penaltis_perdidos"]),
             PassesCertos = Int(a["passes_certos"]),
             FaltasCometidas = Int(a["faltas_cometidas"]),
-            Desarmes = Int(a["desarmes"])
+            Desarmes = Int(a["desarmes"]),
+            PassesErrados = Int(a["passes_errados"])
         };
     }
 
@@ -429,6 +430,23 @@ public class ServicoMercado(Supabase.Client supabase)
             return "A função extrato_atleta não existe no banco. Rode o arquivo extrato_atleta.sql no SQL Editor do Supabase.";
 
         return "Não consegui carregar o extrato: " + texto;
+    }
+
+    /// <summary>A próxima partida que ainda não acabou (faixa da rodada no Início). Null se não há ou se der erro.</summary>
+    public async Task<PartidaProxima?> ProximaPartidaAsync()
+    {
+        // A próxima partida que ainda não acabou (agendada ou em andamento), para a faixa da rodada no Início.
+        // Erro (sem rede) = sem faixa de data: o Início continua.
+        try
+        {
+            var r = await supabase.From<PartidaProxima>()
+                .Filter("status", Supabase.Postgrest.Constants.Operator.In, new List<object> { "agendada", "em_andamento" })
+                .Order("data_hora", Supabase.Postgrest.Constants.Ordering.Ascending)
+                .Limit(1)
+                .Get();
+            return r.Models.FirstOrDefault();
+        }
+        catch { return null; }
     }
 
     /// <summary>

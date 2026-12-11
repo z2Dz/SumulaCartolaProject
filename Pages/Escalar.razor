@@ -1,4 +1,4 @@
-@page "/escalar"
+﻿@page "/escalar"
 @attribute [Authorize]
 @inject ServicoMercado Mercado
 @inject ServicoEscalacao Escalacoes
@@ -9,33 +9,46 @@
 <PageTitle>Escalar · Cartola dos Amigos</PageTitle>
 
 <div class="pagina escalar">
-    <header class="esc-topo">
-        <div class="esc-stats">
-            <div class="esc-stat">
-                <small>Preço do time</small>
-                <strong>@Formato.Moeda(Gasto)</strong>
-            </div>
-            <div class="esc-stat @(Restante < 0 ? "estourou" : "")">
-                <small>Você ainda tem</small>
-                <strong>@Formato.Moeda(Restante)</strong>
-            </div>
-            <div class="esc-stat">
-                <small>Total de pontos</small>
-                <strong>@TotalPontos</strong>
-            </div>
-        </div>
-
-        @if (!mercadoAberto)
+    @* ===== resumo em ladrilhos (como a Panela do Rivvals) =====
+       Mercado aberto: BOLA ROLA EM (amarelo) | VOCÊ AINDA TEM | PREÇO DO TIME (com a barrinha do gasto).
+       Fechado: MERCADO FECHADO | PREÇO DO TIME | PONTOS. No celular o primeiro ocupa a linha de cima. *@
+    <section class="pn-resumo" aria-label="Resumo da escalação">
+        @if (mercadoAberto)
         {
-            <div class="esc-mercado" role="status">
-                <span class="esc-mercado-texto">
-                    <strong>Mercado fechado</strong>
-                    <small>Escalação só para consulta até o admin abrir</small>
-                </span>
+            <div class="pn-ladrilho amarelo" title="@(proxima is { } pp ? $"Rodada {pp.NumeroRodada}: {pp.DataHora.ToLocalTime():dd/MM HH:mm}" : "O admin fecha o mercado na hora do jogo")">
+                <span class="pn-rotulo">Bola rola em</span>
+                <strong class="pn-numero pn-caixa-alta">@FaltaParaOJogo</strong>
+            </div>
+            <div class="pn-ladrilho">
+                <span class="pn-rotulo">Você ainda tem</span>
+                <strong class="pn-numero pn-dinheiro @(Restante < 0 ? "estourou" : "")">@Formato.Moeda(Restante)</strong>
+            </div>
+            <div class="pn-ladrilho">
+                <span class="pn-rotulo">Preço do time</span>
+                <strong class="pn-numero">@Formato.Moeda(Gasto)</strong>
+                <span class="pn-gasto @(Restante < 0 ? "passou" : "")" aria-hidden="true"><span style="width: @PercentualGasto%"></span></span>
             </div>
         }
+        else
+        {
+            <div class="pn-ladrilho">
+                <span class="pn-rotulo">Mercado</span>
+                <strong class="pn-numero pn-caixa-alta">Fechado</strong>
+            </div>
+            <div class="pn-ladrilho">
+                <span class="pn-rotulo">Preço do time</span>
+                <strong class="pn-numero">@Formato.Moeda(Gasto)</strong>
+            </div>
+            <div class="pn-ladrilho">
+                <span class="pn-rotulo">Pontos</span>
+                <strong class="pn-numero pn-pontos">@TotalPontos</strong>
+            </div>
+        }
+    </section>
 
+    <header class="esc-topo">
         <div class="esc-barra">
+            <span class="pn-rotulo pn-rotulo-esquema">Esquema</span>
             <label class="esc-select" aria-label="Esquema tático">
                 <select value="@escalacao.Tatica.Nome" @onchange="AoMudarTatica" disabled="@(!mercadoAberto)">
                     @foreach (var t in Tatica.Todas)
@@ -70,19 +83,29 @@
         </div>
     </header>
 
+    @* Compartilhar (os geradores do Rivvals, Services/CartoesDoApp): a escalação no campo e, com o mercado fechado, a pontuação. *@
+    @if (!carregando && escalacao.Preenchidos > 0)
+    {
+        <div class="compartilhar-linha">
+            <BotaoCompartilhar Montar="CartaoDaEscalacaoAsync" Texto="Compartilhar escalação" Compacto="true" />
+            @if (!mercadoAberto)
+            {
+                <BotaoCompartilhar Montar="CartaoDaPontuacaoAsync" Texto="Pontuação" Compacto="true" />
+            }
+        </div>
+    }
+
     <div class="escalar-grade">
         <div class="escalar-campo @(verLista ? "com-lista" : "")">
-            <p class="esc-dica @(CapitaoNome is null && mercadoAberto ? "aviso" : "")">
-                <IconeUi Nome="lampada" Tamanho="16" />
-                @if (CapitaoNome is not null)
-                {
-                    <span>Capitão: <strong>@CapitaoNome</strong></span>
-                }
-                else
-                {
-                    <span>Falta selecionar o capitão: toque num atleta escalado e escolha Capitão.</span>
-                }
-            </p>
+            @* O que falta para salvar, EM CIMA do campo (como a Panela): "Faltam 5 atletas"; com todos, "Escolha o capitão". *@
+            @if (Motivo is { } motivo)
+            {
+                <p class="pn-motivo">@motivo</p>
+            }
+            else if (CapitaoNome is not null)
+            {
+                <p class="pn-motivo ok">Capitão: <strong>@CapitaoNome</strong> · vale ×1,5</p>
+            }
 
             @if (Restante < 0)
             {
@@ -141,29 +164,6 @@
                 <IconeUi Nome="troca" Tamanho="22" />
                 @(salvando ? "Salvando…" : "Salvar escalação")
             </button>
-            @if (!PodeSalvar && !salvando)
-            {
-                <p class="suave centro esc-ajuda">
-                    @if (!mercadoAberto)
-                    {
-                        <span>Mercado fechado: a escalação não pode ser alterada.</span>
-                    }
-                    else if (escalacao.Preenchidos < escalacao.TotalVagas)
-                    {
-
-                        <span>Preencha as @escalacao.TotalVagas vagas para salvar.</span>
-                    }
-                    else if (!TemCapitao)
-                    {
-                        <span class="esc-aviso">Falta selecionar o capitão. Toque num atleta escalado e escolha Capitão para poder salvar.</span>
-                    }
-                    else
-                    {
-
-                        <span>Reduza o valor do time para caber no orçamento.</span>
-                    }
-                </p>
-            }
         </div>
 
         @if (verLista && slot is null)
@@ -179,6 +179,63 @@
                 <div class="esc-lista-painel">
                     @ConteudoLista
                 </div>
+            </aside>
+        }
+
+        @* ===== Mercado (só no computador, com o campo): busca, posição, ordem e "Escalar" na primeira vaga livre ===== *@
+        @if (mercadoAberto && !verLista && slot is null && !carregando)
+        {
+            <aside class="painel-atletas aberto pn-mercado" aria-label="Mercado">
+                <h2 class="pn-titulo">Mercado</h2>
+                <input type="search" class="pn-busca" placeholder="Buscar atleta" aria-label="Buscar atleta" @bind="busca" @bind:event="oninput" />
+                <div class="pn-ordenar" role="group" aria-label="Filtrar por posição">
+                    <button type="button" class="pn-chip @(filtroPos is null ? "ligada" : "")" aria-pressed="@(filtroPos is null)" @onclick="() => filtroPos = null">Todas</button>
+                    @foreach (var p in Enum.GetValues<PosicaoCampo>())
+                    {
+                        var pos = p;
+                        <button type="button" class="pn-chip @(filtroPos == pos ? "ligada" : "")" aria-pressed="@(filtroPos == pos)" @onclick="() => filtroPos = pos">@pos.Sigla()</button>
+                    }
+                </div>
+                <div class="pn-ordenar" role="group" aria-label="Ordenar o mercado">
+                    <span>Ordenar:</span>
+                    @foreach (var (chave, nome) in OrdensMercado)
+                    {
+                        var k = chave;
+                        <button type="button" class="pn-chip @(ordemMercado == k ? "ligada" : "")" aria-pressed="@(ordemMercado == k)" @onclick="() => ordemMercado = k">@nome</button>
+                    }
+                </div>
+                <ul class="pn-lista">
+                    @foreach (var a in MercadoFiltrado)
+                    {
+                        var at = a;
+                        var vaga = VagaLivrePara(at);
+                        var noCampo = escalacao.EstaNoCampo(at.Id);
+                        var cabe = at.Valor <= Restante;
+                        <li class="pn-item @(noCampo ? "escalado" : "")" @key="at.Id">
+                            <FotoAtleta Atleta="at" Posicao="at.Posicoes.FirstOrDefault()" Tamanho="40" />
+                            <span class="pn-dados">
+                                <span class="pn-nome">@at.Nome</span>
+                                <span class="pn-sub">@string.Join(" · ", at.Posicoes.Select(x => x.Sigla())) · @(at.Jogos > 0 ? $"média {Formato.Media(at.Media)} em {at.Jogos} {(at.Jogos == 1 ? "jogo" : "jogos")}" : "sem jogos ainda")</span>
+                            </span>
+                            <span class="pn-preco">@Formato.Moeda(at.Valor) @SetaDoPreco(at)</span>
+                            @if (noCampo)
+                            {
+                                <span class="pn-escalado">✓ Escalado</span>
+                            }
+                            else
+                            {
+                                <button type="button" class="pn-escalar" disabled="@(vaga is null || !cabe)"
+                                        title="@(vaga is null ? "Sem vaga livre para a posição dele neste esquema" : !cabe ? "Sem saldo" : $"Escalar {at.Nome}")"
+                                        @onclick="() => EscalarDoMercado(at)">@(cabe ? "Escalar" : "Sem saldo")</button>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (!MercadoFiltrado.Any())
+                {
+                    <p class="suave">Ninguém para mostrar aqui.</p>
+                }
+                <p class="pn-nota">Cada vaga só aceita quem joga naquela posição. Tocar numa posição do campo também abre os atletas dela.</p>
             </aside>
         }
 
@@ -223,17 +280,15 @@
                 <h4>Pontos de cada jogo</h4>
                 <ul>
                     <li>Todos começam com <strong>4 pontos</strong>. O goleiro começa com <strong>8</strong>.</li>
-                    <li><strong>Técnico:</strong> pontua pela média do time dele na partida (Vermelho ou Amarelo): a soma dos pontos de todos os atletas desse time dividida por quantos jogaram nele.</li>
-                    <li><strong>Time fez gol:</strong> jogadores de linha ganham +0,5 por gol. O goleiro não ganha.</li>
-                    <li><strong>Time tomou gol:</strong> jogadores de linha perdem 0,5 por gol e o goleiro perde 1.</li>
-                    <li><strong>Gol:</strong> quem fez o gol ganha +5.</li>
-                    <li><strong>Assistência:</strong> +3. <strong>Chute ao gol:</strong> +0,5. <strong>Defesa:</strong> +1.</li>
-                    <li><strong>Cartões:</strong> amarelo −2, azul −3 e vermelho −5.</li>
-                    <li><strong>Pênalti:</strong> cometido −3 e perdido −3.</li>
-                    <li><strong>Gol contra:</strong> −5 para quem fez, e o gol conta para o time adversário.</li>
+                    <li><strong>Time fez gol:</strong> jogadores de linha ganham +0,5 por gol. <strong>Time tomou gol:</strong> linha perde 0,5 e o goleiro perde 1.</li>
+                    <li><strong>Técnico:</strong> pontua pela média do time dele na partida.</li>
+                    @foreach (var r in RegrasPontuacao.Lances)
+                    {
+                        <li><strong>@r.Nome:</strong> @RegrasPontuacao.ComSinal(r.Pontos)@(r.Detalhe is null ? "" : $" ({r.Detalhe})").</li>
+                    }
                     <li><strong>Capitão:</strong> os pontos dele valem ×1,5.</li>
-                    <li>Faltas ainda não pontuam.</li>
                 </ul>
+                <a class="regras-link-todas" href="regras">Ver todas as regras →</a>
             </div>
         </div>
     }
@@ -261,6 +316,91 @@
     private bool carregandoExtrato;
     private string? erroExtrato;
 
+    // ----- como a Panela do Rivvals -----
+    private PartidaProxima? proxima;
+    private string busca = "";
+    private PosicaoCampo? filtroPos;
+    private string ordemMercado = "media";
+    private static readonly (string, string)[] OrdensMercado = { ("media", "Média"), ("valor", "Valor"), ("ultima", "Última") };
+
+    // "2 dias", "5 h 20 min", "agora"; sem partida marcada, "hora do jogo"
+    private string FaltaParaOJogo
+    {
+        get
+        {
+            if (proxima is null) return "hora do jogo";
+            var falta = proxima.DataHora - DateTimeOffset.Now;
+            if (falta <= TimeSpan.Zero) return "agora";
+            if (falta.TotalDays >= 2) return $"{(int)falta.TotalDays} dias";
+            if (falta.TotalHours >= 1) return $"{(int)falta.TotalHours} h {falta.Minutes} min";
+            return $"{Math.Max(1, falta.Minutes)} min";
+        }
+    }
+
+    // O que falta para salvar (null = pode salvar ou já está salvando)
+    private string? Motivo
+    {
+        get
+        {
+            if (carregando || salvando) return null;
+            if (!mercadoAberto) return "Mercado fechado: a escalação é só para consulta.";
+            var faltam = escalacao.TotalVagas - escalacao.Preenchidos;
+            if (faltam > 0) return faltam == 1 ? "Falta 1 atleta" : $"Faltam {faltam} atletas";
+            if (Restante < 0) return $"O time passou {Formato.Moeda(-Restante)} do orçamento: troque ou remova atletas";
+            if (!TemCapitao) return "Escolha o capitão: toque num atleta escalado";
+            return null;
+        }
+    }
+
+    private IEnumerable<AtletaEscalavel> MercadoFiltrado
+    {
+        get
+        {
+            var q = elenco.AsEnumerable();
+            if (filtroPos is { } fp) q = q.Where(a => a.Posicoes.Contains(fp));
+            if (!string.IsNullOrWhiteSpace(busca)) q = q.Where(a => a.Nome.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase));
+            return ordemMercado switch
+            {
+                "valor" => q.OrderByDescending(a => a.Valor),
+                "ultima" => q.OrderByDescending(a => a.UltimaPontuacao ?? decimal.MinValue),
+                _ => q.OrderByDescending(a => a.Media)
+            };
+        }
+    }
+
+    // A primeira vaga livre do esquema numa das posições do atleta (na ordem das posições dele)
+    private SlotRef? VagaLivrePara(AtletaEscalavel a)
+    {
+        foreach (var p in a.Posicoes)
+            for (var i = 0; i < escalacao.Tatica.Qtd(p); i++)
+                if (escalacao.Obter(p, i) is null) return new SlotRef(p, i);
+        return null;
+    }
+
+    private void EscalarDoMercado(AtletaEscalavel a)
+    {
+        if (!mercadoAberto || escalacao.EstaNoCampo(a.Id) || a.Valor > Restante) return;
+        if (VagaLivrePara(a) is { } v) escalacao.Definir(v.Pos, v.Indice, a);
+    }
+
+    // A alta/queda do preço na última rodada
+    private static RenderFragment SetaDoPreco(AtletaEscalavel a) => __builder =>
+    {
+        var v = a.Valor - (a.ValorAntesUltimo ?? a.Valor);
+        if (v > 0) { <span class="pn-variacao subiu" title="Valorizou @Formato.Moeda(v)">▲ @Formato.Moeda(v)</span> }
+        else if (v < 0) { <span class="pn-variacao caiu" title="Desvalorizou @Formato.Moeda(-v)">▼ @Formato.Moeda(-v)</span> }
+    };
+
+    // ----- as imagens de compartilhar -----
+    private string NomeDoTime => Provedor.Perfil?.NomeTime ?? "";
+
+    private Task<CartaoCompartilhado?> CartaoDaEscalacaoAsync() =>
+        Task.FromResult(CartoesDoApp.DaEscalacao(escalacao, mercadoAberto, NomeDoTime, Provedor.Perfil?.Escudo,
+            proxima?.NumeroRodada, proxima?.DataHora));
+
+    private Task<CartaoCompartilhado?> CartaoDaPontuacaoAsync() =>
+        Task.FromResult(CartoesDoApp.DaPontuacao(escalacao, NomeDoTime, null, rodada?.Data));
+
     private bool PodeSalvar => !salvando && !carregando && mercadoAberto
         && escalacao.Preenchidos == escalacao.TotalVagas && TemCapitao && Restante >= 0;
 
@@ -277,7 +417,9 @@
         // Estilo do campo e moldura dos cartões vêm das recompensas da torcida (falha aqui não impede de escalar)
         try { clube = Torcidas.Cache?.Clube ?? (await Torcidas.CarregarAsync(false)).Clube; } catch { }
         try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }
+        var tProxima = Mercado.ProximaPartidaAsync();
         mercadoAberto = await Mercado.EstaAbertoAsync();
+        proxima = await tProxima;
         await Carregar();
     }
 

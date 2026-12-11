@@ -1,4 +1,4 @@
-namespace SumulaCartolaProject.Models;
+﻿namespace SumulaCartolaProject.Models;
 
 /// <summary>
 /// Nota do jogador na partida (estilo SofaScore): todo mundo começa em 6,5 e cada ação soma ou tira.
@@ -28,6 +28,7 @@ public static class NotaJogador
         new("Pênalti perdido", l => l.PenaltisPerdidos,  -0.80, 1.00),
         new("Pênalti cometido",l => l.PenaltisCometidos, -0.60, 1.00),
         new("Falta cometida",  l => l.FaltasCometidas,   -0.10, 1.00),
+        new("Passe errado",    l => l.PassesErrados,     -0.04, 1.00),
         new("Cartão amarelo",  l => l.Amarelos,          -0.35, 1.00),
         new("Cartão azul",     l => l.Azuis,             -0.50, 1.00),
         new("Cartão vermelho", l => l.Vermelhos,         -1.50, 1.00),

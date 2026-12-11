@@ -1,575 +1,251 @@
-@page "/admin/chegada"
+﻿@page "/admin/chegada"
+@page "/admin/times"
 @attribute [Authorize(Roles = "admin")]
 @inject ServicoSumula Servico
 @inject NavigationManager Nav
 
-<PageTitle>Ordem de chegada · Cartola dos Amigos</PageTitle>
+@*
+    Presença e Times de uma partida, no jeito do Rivvals (Pages/Encontros/Presenca.razor e Times.razor de lá).
+    É UMA página com duas abas (o topo, TopoDaPartida, tem Presença | Times | Súmula): quem chega entra SEM TIME,
+    e quem está sem time ainda não vai para o banco (a súmula precisa do time). Trocando de aba aqui dentro,
+    sem recarregar, ninguém se perde no caminho.
 
-<div class="pagina adm fixa chg2">
-    <a class="adm-voltar" href="admin/cartola">‹ Partidas</a>
-    <h1>Ordem de chegada</h1>
+    PRESENÇA (/admin/chegada):
+      - o resumo: "9 chegaram · faltam 13 para 2 times de 11", com a barra; fechou, "Montar os times ›";
+      - a ORDEM DE CHEGADA: uma linha por atleta (número, foto, nome, posições, o time em bolinha e ▲ ▼ ×);
+        depois as vagas livres até fechar os dois times;
+      - "+ Marcar chegada" (no celular, uma janela) / "Ainda não chegaram" (no computador, a coluna da direita):
+        tocar em Chegou põe no fim da fila; "+ Criar novo atleta" cadastra e já marca a chegada.
+    TIMES (/admin/times):
+      - "Sortear times" (equilibrado por posição, o goleiro um para cada lado): abre a PRÉVIA, que só vale
+        depois de "Salvar estes times";
+      - o BANCO (quem chegou e está sem time): toque no atleta e depois no time;
+      - Lista (Vermelho e Amarelo em colunas; tocar num atleta mostra "↩ Banco" e o outro time) ou Campo
+        (o melhor esquema de cada time, 1º ou 2º tempo, com reservas e substituições);
+      - Substituições: a janela de arrastar quem sai e quem entra no 2º tempo.
+    Cada mudança já grava sozinha na súmula (AutoSalvar).
+*@
+
+<PageTitle>@(vista == "times" ? "Times" : "Presença") · Cartola dos Amigos</PageTitle>
+
+<div class="pagina adm pt">
+    <a class="adm-voltar" href="admin">‹ Administração</a>
 
     @if (carregando)
     {
-        <p class="suave">Carregando…</p>
+        <div class="pt-esqueleto" aria-hidden="true"></div>
     }
     else if (partidas.Count == 0)
     {
-        <div class="cartao"><p class="suave">Nenhuma partida cadastrada. Crie uma na tela Admin.</p></div>
+        <div class="cartao">
+            <p class="suave">Nenhuma partida cadastrada.</p>
+            <a class="botao" href="admin/cartola">Criar partida</a>
+        </div>
     }
     else
     {
-        <div class="cartao">
-            <label class="adm-rotulo" for="partida">Partida</label>
-            <select id="partida" class="adm-campo" disabled="@sujo" @onchange="AoTrocarPartida">
-                @foreach (var p in partidas)
-                {
-                    <option value="@p.Id" selected="@(p.Id == partidaId)">@p.Titulo</option>
-                }
-            </select>
-            @if (sujo)
-            {
-                <p class="suave adm-dica">Salve ou descarte as alterações para trocar de partida.</p>
-            }
-            @if (Finalizada)
-            {
-                <p class="erro">Partida finalizada. Reabra na tela Admin para alterar.</p>
-            }
-        </div>
+        <TopoDaPartida Partidas="partidas" PartidaId="partidaId" Aba="@vista" TrocaBloqueada="@(SemTime > 0 || salvandoAuto)"
+                       SemTime="SemTime" OnTrocarPartida="TrocarPartida" OnAba="TrocarVista" />
 
+        @if (Finalizada)
+        {
+            <p class="pt-fechado">Partida finalizada: a lista aparece, mas não dá para mexer. Reabra em Partidas e súmulas.</p>
+        }
         @if (!string.IsNullOrEmpty(erro))
         {
-            <p class="erro">@erro</p>
+            <p class="erro" role="alert">@erro</p>
         }
-        @if (!string.IsNullOrEmpty(aviso))
+        @if (salvandoAuto)
         {
-            <p class="adm-ok">@aviso @if (salvoOk) {
-                <a href="admin/sumula?partida=@partidaId">Abrir súmula</a>
-            }
-        </p>
+            <p class="pt-salvando" role="status">Salvando…</p>
+        }
+
+        @if (vista == "presenca")
+        {
+            @Presenca
+        }
+        else
+        {
+            @Times
+        }
     }
+</div>
 
-    <div class="chg-grid">
-        @if (!Finalizada)
-        {
-            @if (popupAdd)
-            {
-                <div class="chg2-pop-fundo" @onclick="() => popupAdd = false"></div>
-            }
-            <div class="cartao chg-col chg2-card chg-add @(popupAdd ? "pop-aberto" : "")" role="@(popupAdd ? "dialog" : null)" aria-label="Adicionar atleta">
-                <div class="chg2-pop-cab">
-                    <h3>Adicionar atleta <span>(@ordem.Count na chegada)</span></h3>
-                    <button type="button" class="adm-icone" @onclick="() => popupAdd = false" aria-label="Fechar">✕</button>
-                </div>
-                <div class="adm-abas">
-                    <button type="button" class="@(aba == "lista" ? "ativa" : "")" @onclick="@(() => aba = "lista")"><IconeUi Nome="pessoas" Tamanho="20" /> Atletas</button>
-                    <button type="button" class="@(aba == "novo" ? "ativa" : "")" @onclick="@(() => aba = "novo")"><IconeUi Nome="mais" Tamanho="18" /> Adicionar atleta</button>
-                </div>
-
-                @if (aba == "lista")
-                {
-                    <div class="chg2-busca">
-                        <IconeUi Nome="lupa" Tamanho="20" />
-                        <input type="search" placeholder="Buscar pelo nome ou posição…" @bind="busca" @bind:event="oninput" />
-                    </div>
-                    <p class="chg2-dica">Toque no atleta para marcar a chegada: ele entra sem time. Escolha Verm. ou Amar. na lista ao lado ou na prévia para salvá-lo na súmula.</p>
-                    <ul class="chg-nomes">
-                        @foreach (var a in Faltando)
-                        {
-                            var atl = a;
-                            <li>
-                                <button type="button" class="chg-editar" title="Editar @atl.Nome" aria-label="Editar @atl.Nome" @onclick="() => editando = atl"><IconeUi Nome="lapis" Tamanho="16" /></button>
-                                <button type="button" class="chg-nome" @onclick="() => Adicionar(atl)">
-                                    <FotoJogador Nome="@atl.Nome" FotoUrl="@atl.FotoUrl" Posicoes="@atl.Posicoes" Tamanho="42" />
-                                    <span class="chg-nome-txt">
-                                        <strong>@atl.Nome</strong>
-                                        <small>@atl.PosicoesTexto</small>
-                                    </span>
-                                    <span class="chg-mais" aria-hidden="true"><IconeUi Nome="mais" Tamanho="18" /></span>
-                                </button>
-                            </li>
-                        }
-                    </ul>
-                    @if (Faltando.Count == 0)
-                    {
-                        <p class="suave">@(string.IsNullOrWhiteSpace(busca) ? "Todos os atletas já chegaram." : "Nenhum atleta encontrado. Use a aba Adicionar atleta.")</p>
-                    }
-                }
-                else
-                {
-                    <div class="chg-rola">
-                        <label class="adm-rotulo" for="nome">Nome</label>
-                        <input id="nome" class="adm-campo" @bind="novoNome" @bind:event="oninput" maxlength="40" autocomplete="off" />
-
-                        <span class="adm-rotulo">Posições que joga</span>
-                        <div class="adm-chips">
-                            @foreach (var (sigla, nome) in PosicoesAtleta.Todas)
-                            {
-                                var s = sigla;
-                                <button type="button" class="adm-chip @(novasPosicoes.Contains(s) ? "on" : "")" aria-pressed="@novasPosicoes.Contains(s)"
-                                        @onclick="() => AlternarPosicao(s)">
-                                    @sigla <small>@nome</small>
-                                </button>
-                            }
-                        </div>
-
-                        @if (novasPosicoes.Contains("TEC"))
-                        {
-                            <div class="cartola-status adm-topo-gap">
-                                <div class="cartola-status-info">
-                                    <strong>Time do técnico</strong>
-                                    <small>@(novoTimeTecnico is null ? "Sem time: o técnico não pontua." : $"Pontua pela média dos atletas do {TimePelada.Rotulo(novoTimeTecnico)} na partida.")</small>
-                                </div>
-                                <div class="cartola-seg" role="radiogroup" aria-label="Time do técnico">
-                                    <button type="button" role="radio" aria-checked="@(novoTimeTecnico == TimePelada.Vermelho)" class="@(novoTimeTecnico == TimePelada.Vermelho ? "sel" : "")" @onclick="() => novoTimeTecnico = TimePelada.Vermelho">Vermelho</button>
-                                    <button type="button" role="radio" aria-checked="@(novoTimeTecnico == TimePelada.Amarelo)" class="@(novoTimeTecnico == TimePelada.Amarelo ? "sel" : "")" @onclick="() => novoTimeTecnico = TimePelada.Amarelo">Amarelo</button>
-                                    <button type="button" role="radio" aria-checked="@(novoTimeTecnico is null)" class="@(novoTimeTecnico is null ? "sel" : "")" @onclick="() => novoTimeTecnico = null">Sem time</button>
-                                </div>
-                            </div>
-                        }
-
-                        <span class="adm-rotulo">Foto</span>
-                        <SeletorFoto Nome="@novoNome" Posicoes="@novasPosicoes" Tamanho="64" @bind-Foto="fotoBytes" />
-
-                        <div class="cartola-status adm-topo-gap">
-                            <div class="cartola-status-info">
-                                <strong>Ativo para o Cartola</strong>
-                                <small>
-                                    @(novoAtivo
-                                    ? "Aparece no mercado para os usuários escalarem."
-                                    : "Não aparece no mercado para os usuários escalarem.")
-                                </small>
-                            </div>
-
-                            <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Cartola">
-                                <button type="button" role="radio" aria-checked="@novoAtivo"
-                                        class="@(novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = true">
-                                    Ativo
-                                </button>
-                                <button type="button" role="radio" aria-checked="@(!novoAtivo)"
-                                        class="@(!novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = false">
-                                    Não ativo
-                                </button>
-                            </div>
-                        </div>
-
-                        <button type="button" class="botao adm-topo-gap" disabled="@registrando" @onclick="RegistrarEAdicionar">
-                            @(registrando ? "Registrando…" : "Registrar e adicionar à chegada")
-                        </button>
-                    </div>
-                }
-                <button type="button" class="botao chg2-pop-ok" @onclick="() => popupAdd = false">Concluir (@ordem.Count na chegada)</button>
+@* ---------- Janela: marcar chegada (celular) / criar atleta ---------- *@
+@if (janelaChegada)
+{
+    <div class="previa-fundo" @onclick="FecharJanela">
+        <div class="previa pt-janela" role="dialog" aria-modal="true" aria-label="@(criandoAtleta ? "Novo atleta" : "Marcar chegada")" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>@(criandoAtleta ? "Novo atleta" : $"Marcar chegada ({ordem.Count})")</h3>
+                <button type="button" class="adm-icone" @onclick="FecharJanela" aria-label="Fechar">✕</button>
             </div>
-        }
-
-        <div class="cartao chg-col chg2-card">
-            <div class="chg2-cab">
-                <span class="chg2-cab-ico"><IconeUi Nome="pessoas" Tamanho="30" /></span>
-                <div class="chg2-cab-txt">
-                    <h3>Ordem de chegada (@ordem.Count)</h3>
-                    <p><span class="so-desk">Toque nos atletas da lista ao lado, na ordem em que chegaram.</span><span class="so-mob">Na ordem em que chegaram.</span></p>
-                </div>
-                <span class="chg2-times">
-                    <span class="adm-bolinha vermelho"></span> @Contar(TimePelada.Vermelho)
-                    <span class="adm-bolinha amarelo"></span> @Contar(TimePelada.Amarelo)
-                    @if (SemTime > 0)
-                    {
-                        <span class="suave" title="Atletas sem time marcado"> · sem time @SemTime</span>
-                    }
-                </span>
-            </div>
-
-            @if (!Finalizada)
+            @if (criandoAtleta)
             {
-                <button type="button" class="chg2-abrir-add" @onclick="() => popupAdd = true"><IconeUi Nome="mais" Tamanho="20" /> Adicionar atleta</button>
+                @FormularioNovo
             }
-            <div class="chg-rola">
-                @if (ordem.Count == 0)
+            else
+            {
+                @QuemFalta
+                <button type="button" class="pt-criar" @onclick="() => criandoAtleta = true">+ Criar novo atleta</button>
+                <button type="button" class="botao pt-concluir" @onclick="FecharJanela">Concluir</button>
+            }
+        </div>
+    </div>
+}
+
+@if (editando is not null)
+{
+    <EditarAtleta Atleta="editando" OnSalvo="AplicarEdicao" OnFechar="() => editando = null" />
+}
+
+@* ---------- Janela: a prévia do sorteio ---------- *@
+@if (previaSorteio is not null)
+{
+    <div class="previa-fundo" @onclick="() => previaSorteio = null">
+        <div class="previa pt-janela larga" role="dialog" aria-modal="true" aria-label="Prévia do sorteio" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Prévia do sorteio</h3>
+                <button type="button" class="adm-icone" @onclick="() => previaSorteio = null" aria-label="Fechar">✕</button>
+            </div>
+            <p class="pt-dica">Ainda não foi salva.@(ordem.Any(o => o.Lado != TimePelada.SemTime) ? " Salvar troca os times de agora." : "")</p>
+            <div class="pt-colunas-times">
+                @foreach (var lado in Lados)
                 {
-                    <p class="suave chg2-vazio">Ninguém chegou ainda.</p>
-                }
-                @if (ordem.Count > 0)
-                {
-                    <ol class="chg2-ordem">
-                        @for (var i = 0; i < ordem.Count; i++)
+                    var doLado = ordem.Where(o => previaSorteio.TryGetValue(o.Id, out var l) && l == lado).ToList();
+                    <section class="pt-coluna-time @TimePelada.Css(lado)">
+                        <div class="pt-cab-coluna">
+                            <span class="pt-nome-time"><span class="adm-bolinha @TimePelada.Css(lado)"></span>@TimePelada.Rotulo(lado)</span>
+                            <span class="pt-contagem">@doLado.Count</span>
+                        </div>
+                        <div class="pt-posicoes">@Contagem(doLado)</div>
+                        @foreach (var a in OrdemNoTime(doLado))
                         {
-                            var idx = i;
-                            var a = ordem[i];
-                            <li @key="a.Id" class="chg2-item @TimePelada.Css(a.Lado) @(arrastando == idx ? "arrastando" : "")"
-                                draggable="@(Finalizada ? "false" : "true")"
-                                @ondragstart="() => arrastando = idx"
-                                @ondragend="() => arrastando = -1"
-                                @ondragover="() => { }" @ondragover:preventDefault
-                                @ondrop="() => Soltar(idx)" @ondrop:preventDefault>
-                                <span class="chg2-num">@(idx + 1)</span>
-                                <FotoJogador Nome="@a.Nome" FotoUrl="@a.FotoUrl" Posicoes="@a.Posicoes" Tamanho="42" />
-                                <div class="chg2-nome">
-                                    <strong>@a.Nome</strong>
-                                    <small>@(a.Posicoes.Count == 0 ? "sem posição" : a.PosicoesTexto)</small>
-                                    @if (PapelNoJogo(a) is { } papel)
-                                    {
-                                        <small class="chg2-tempo @(papel.StartsWith("2º") ? "entra" : papel.StartsWith("1º") ? "sai" : "")">@papel</small>
-                                    }
-                                </div>
-                                <div class="adm-seg" role="group" aria-label="Time de @a.Nome">
-                                    <button type="button" class="vermelho @(a.Lado == TimePelada.Vermelho ? "on" : "")" disabled="@Finalizada"
-                                            @onclick="() => MudarLado(a, TimePelada.Vermelho)">
-                                        Verm.
-                                    </button>
-                                    <button type="button" class="amarelo @(a.Lado == TimePelada.Amarelo ? "on" : "")" disabled="@Finalizada"
-                                            @onclick="() => MudarLado(a, TimePelada.Amarelo)">
-                                        Amar.
-                                    </button>
-                                </div>
-                                <div class="chg2-mover">
-                                    <button type="button" class="adm-icone" disabled="@(idx == 0 || Finalizada)" @onclick="() => Mover(idx, -1)" aria-label="Subir">▲</button>
-                                    <button type="button" class="adm-icone" disabled="@(idx == ordem.Count - 1 || Finalizada)" @onclick="() => Mover(idx, 1)" aria-label="Descer">▼</button>
-                                    <button type="button" class="adm-icone adm-perigo" disabled="@Finalizada" @onclick="() => Remover(idx)" aria-label="Remover">✕</button>
-                                </div>
-                            </li>
+                            <div class="pt-ficha">
+                                <FotoJogador Nome="@a.Nome" FotoUrl="@a.FotoUrl" Posicoes="@a.Posicoes" Tamanho="32" />
+                                <span class="pt-ficha-nome">@a.Nome</span>
+                                <span class="pt-sigla">@Sigla(a)</span>
+                            </div>
                         }
-                    </ol>
+                    </section>
                 }
+            </div>
+            <div class="pt-previa-botoes">
+                <button type="button" class="botao" disabled="@salvandoAuto" @onclick="SalvarSorteio">@(salvandoAuto ? "Salvando…" : "Salvar estes times")</button>
+                <div class="pt-previa-acoes">
+                    <button type="button" class="pt-texto atencao" @onclick="Sortear">Sortear de novo</button>
+                    <button type="button" class="pt-texto perigo" @onclick="() => previaSorteio = null">Descartar</button>
+                </div>
             </div>
         </div>
     </div>
+}
 
-    <div class="adm-barra chg2-barra">
-        <a class="chg2-btn" href="admin/cartola"><IconeUi Nome="voltar" Tamanho="22" /> Voltar</a>
-        <span class="chg2-barra-gap"></span>
-        <button type="button" class="chg2-btn destaque" disabled="@(salvando || Finalizada)" @onclick="Salvar">
-            <IconeUi Nome="documento" Tamanho="22" /> Salvar e enviar para a súmula
-        </button>
-        <button type="button" class="chg2-btn" disabled="@(ordem.Count == 0)" @onclick="() => previa = true">
-            <IconeUi Nome="olho" Tamanho="22" /> Prévia dos times
-        </button>
-        <button type="button" class="chg2-btn" disabled="@(!sujo)" @onclick="Descartar">
-            <IconeUi Nome="desfazer" Tamanho="22" /> Descartar
-        </button>
-    </div>
-
-    @if (editando is not null)
-    {
-        <EditarAtleta Atleta="editando" OnSalvo="AplicarEdicao" OnFechar="() => editando = null" />
-    }
-
-    @if (previa)
-    {
-        <div class="previa-fundo" @onclick="() => previa = false">
-            <div class="previa @(previaCampo ? "previa-larga" : "")" role="dialog" aria-modal="true" aria-label="Prévia dos times" @onclick:stopPropagation="true">
-                <div class="previa-topo">
-                    <h3>Prévia dos times</h3>
-                    <div class="previa-acoes">
-                        <div class="previa-modo" role="tablist" aria-label="Tempo de jogo">
-                            <button type="button" class="@(tempo == 1 ? "ativa" : "")" @onclick="() => tempo = 1">1º tempo</button>
-                            <button type="button" class="@(tempo == 2 ? "ativa" : "")" @onclick="() => tempo = 2">2º tempo</button>
-                        </div>
-                        <div class="previa-modo" role="tablist">
-                            <button type="button" class="@(modoPrevia == "lista" ? "ativa" : "")" @onclick='() => modoPrevia = "lista"'>Lista</button>
-                            <button type="button" class="@(modoPrevia == "campo" ? "ativa" : "")" @onclick='() => modoPrevia = "campo"'>No campo</button>
-                            <button type="button" class="@(modoPrevia == "ajustar" ? "ativa" : "")" @onclick='() => modoPrevia = "ajustar"'>Ajustar times@(SemTime > 0 ? $" ({SemTime})" : "")</button>
-                        </div>
-                        <div class="previa-modo" role="group">
-                            <button type="button" @onclick="AbrirTrocas">Substituições</button>
-                        </div>
-                        <button type="button" class="adm-icone" @onclick="() => previa = false" aria-label="Fechar">✕</button>
-                    </div>
-                </div>
-                @if (!string.IsNullOrEmpty(erro))
-                {
-                    <p class="erro">@erro</p>
-                }
-                @if (salvandoAuto)
-                {
-                    <p class="suave">Salvando…</p>
-                }
-                @if (SemTime > 0 && !previaAjustar)
-                {
-                    <p class="previa-goleiro sem"><span><b>@SemTime atleta(s) sem time.</b>
-                        <button type="button" class="botao-sec" style="padding:4px 10px;min-height:0;height:auto;font-size:.85rem;margin-left:.5rem" @onclick='() => modoPrevia = "ajustar"'>Escolher o time</button></span></p>
-                }
-                <div class="previa-times">
-                    @if (previaAjustar)
-                    {
-                        <p class="suave" style="grid-column:1 / -1;margin:0">Troque o time de qualquer atleta aqui: a mudança já é salva na súmula.</p>
-                        @if (SemTime > 0)
-                        {
-                            <section class="previa-time" style="grid-column:1 / -1">
-                                <h4>Sem time (@SemTime)</h4>
-                                <ol>
-                                    @foreach (var semTimeItem in ordem.Where(o => o.Lado == TimePelada.SemTime).ToList())
-                                    {
-                                        <li @key="semTimeItem.Id">
-                                            <FotoJogador Nome="@semTimeItem.Nome" FotoUrl="@semTimeItem.FotoUrl" Posicoes="@semTimeItem.Posicoes" Tamanho="40" />
-                                            <span class="previa-nome">@semTimeItem.Nome</span>
-                                            <small>@(semTimeItem.Posicoes.Count == 0 ? "sem posição" : semTimeItem.PosicoesTexto)</small>
-                                            @TrocaDeTime(semTimeItem)
-                                        </li>
-                                    }
-                                </ol>
-                            </section>
-                        }
-                        @foreach (var ladoAjuste in new[] { TimePelada.Vermelho, TimePelada.Amarelo })
-                        {
-                            var ladoDaSecao = ladoAjuste;
-                            <section class="previa-time @TimePelada.Css(ladoDaSecao)">
-                                <h4><span class="adm-bolinha @TimePelada.Css(ladoDaSecao)"></span> @TimePelada.Rotulo(ladoDaSecao) (@Contar(ladoDaSecao))</h4>
-                                @if (Contar(ladoDaSecao) == 0)
-                                {
-                                    <p class="suave">Ninguém ainda.</p>
-                                }
-                                <ol>
-                                    @foreach (var membro in DoLado(ladoDaSecao).ToList())
-                                    {
-                                        <li @key="membro.Id">
-                                            <FotoJogador Nome="@membro.Nome" FotoUrl="@membro.FotoUrl" Posicoes="@membro.Posicoes" Tamanho="40" />
-                                            <span class="previa-nome">@membro.Nome</span>
-                                            <small>@(membro.Posicoes.Count == 0 ? "sem posição" : membro.PosicoesTexto)@(AnaliseTime.EhSoGoleiro(membro) ? " · goleiro" : "")</small>
-                                            @TrocaDeTime(membro)
-                                        </li>
-                                    }
-                                </ol>
-                            </section>
-                        }
-                    }
-                    else
-                    {
-                    @foreach (var lado in new[] { TimePelada.Vermelho, TimePelada.Amarelo })
-                    {
-                        var todos = DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)).ToList(); // o goleiro vem da chegada, mas fica fora da divisão de tempos
-                        var plano = PlanoTempos.Montar(todos);
-                        var jogadores = tempo == 1 ? plano.Primeiro : plano.Segundo; // 1º tempo: os 10 primeiros; 2º: com as trocas
-                        var goleiro = GoleiroDe(lado);
-                        var an = AnaliseTime.Analisar(jogadores, TecnicoFixo(lado), goleiro);
-                        var reservaIds = an.Reservas.Select(r => r.Id).ToHashSet();
-                        <section class="previa-time @TimePelada.Css(lado)">
-                            <h4>
-                                <span class="adm-bolinha @TimePelada.Css(lado)"></span> @TimePelada.Rotulo(lado) (@(todos.Count + (goleiro is null ? 0 : 1)))
-                                <span class="previa-pos">
-                                    @foreach (var sg in AnaliseTime.Siglas.Where(x => an.Contagem[x] > 0))
-                                    {
-                                        <span class="previa-chip"><b>@sg</b> @an.Contagem[sg]</span>
-                                    }
-                                </span>
-                            </h4>
-                            @if (goleiro is not null)
-                            {
-                                <p class="previa-goleiro">
-                                    <FotoJogador Nome="@goleiro.Nome" FotoUrl="@goleiro.FotoUrl" Posicoes="@goleiro.Posicoes" Tamanho="40" />
-                                    <span><b>Goleiro:</b> @goleiro.Nome</span>
-                                </p>
-                            }
-                            else
-                            {
-                                <p class="previa-goleiro sem"><span><b>Sem goleiro.</b> Coloque o goleiro na ordem de chegada. Sem ele, quem tiver GOL cadastrado pode ocupar a vaga.</span></p>
-                            }
-                            @if (jogadores.Count == 0)
-                            {
-                                <p class="suave">Ninguém ainda.</p>
-                            }
-                            else if (previaCampo)
-                            {
-                                <p class="previa-tatica">Melhor esquema: <b>@an.Tatica.Nome</b> · @an.Preenchidas/@an.Vagas vagas preenchidas</p>
-                                <div class="previa-campo">
-                                    <CampoTatico Escalacao="an.ParaCampo()" />
-                                </div>
-                                <ReservasPrevia Reservas="an.Reservas" />
-                                <SubstituicoesPrevia Plano="plano" />
-                            }
-                            else
-                            {
-                                <ol>
-                                    @foreach (var a in jogadores.Where(j => !reservaIds.Contains(j.Id)))
-                                    {
-                                        <li>
-                                            <FotoJogador Nome="@a.Nome" FotoUrl="@a.FotoUrl" Posicoes="@a.Posicoes" Tamanho="46" />
-                                            <span class="previa-nome">@a.Nome</span>
-                                            <small>@a.PosicoesTexto</small>
-                                        </li>
-                                    }
-                                </ol>
-                                <ReservasPrevia Reservas="an.Reservas" />
-                                <SubstituicoesPrevia Plano="plano" />
-                            }
-                        </section>
-                    }
-                    }
+@* ---------- Janela: substituições do 2º tempo ---------- *@
+@if (popupTrocas)
+{
+    <div class="previa-fundo" @onclick="FecharTrocas">
+        <div class="previa previa-larga tr-pop" role="dialog" aria-modal="true" aria-label="Substituições" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Substituições</h3>
+                <div class="previa-acoes">
+                    <button type="button" class="adm-icone" @onclick="FecharTrocas" aria-label="Fechar">✕</button>
                 </div>
             </div>
-        </div>
-    }
-
-    @if (popupTrocas)
-    {
-        <div class="previa-fundo" @onclick="FecharTrocas">
-            <div class="previa previa-larga tr-pop" role="dialog" aria-modal="true" aria-label="Substituições" @onclick:stopPropagation="true">
-                <div class="previa-topo">
-                    <h3>Substituições</h3>
-                    <div class="previa-acoes">
-                        <button type="button" class="adm-icone" @onclick="FecharTrocas" aria-label="Fechar">✕</button>
-                    </div>
-                </div>
-                <p class="suave tr-dica">
-                    Arraste um atleta da lista (ou toque nele e depois no destino) para cima de quem sai ou de quem entra: os dois trocam de lugar.
-                    @if (salvandoAuto) { <span> Salvando…</span> }
-                </p>
-                @if (!string.IsNullOrEmpty(erro))
+            <p class="suave tr-dica">
+                Arraste um atleta da lista (ou toque nele e depois no destino) para cima de quem sai ou de quem entra: os dois trocam de lugar.
+                @if (salvandoAuto) { <span> Salvando…</span> }
+            </p>
+            @if (!string.IsNullOrEmpty(erro))
+            {
+                <p class="erro">@erro</p>
+            }
+            <div class="tr-abas" role="tablist" aria-label="Time">
+                @foreach (var ladoAba in Lados)
                 {
-                    <p class="erro">@erro</p>
+                    var l = ladoAba;
+                    <button type="button" role="tab" aria-selected="@(abaTrocas == l)" class="@TimePelada.Css(l) @(abaTrocas == l ? "ativa" : "")" @onclick="() => TrocarAbaTrocas(l)">
+                        <span class="adm-bolinha @TimePelada.Css(l)"></span> @TimePelada.Rotulo(l)
+                    </button>
                 }
-                <div class="tr-abas" role="tablist" aria-label="Time">
-                    @foreach (var ladoAba in new[] { TimePelada.Vermelho, TimePelada.Amarelo })
-                    {
-                        var l = ladoAba;
-                        <button type="button" role="tab" aria-selected="@(abaTrocas == l)" class="@TimePelada.Css(l) @(abaTrocas == l ? "ativa" : "")" @onclick="() => TrocarAbaTrocas(l)">
-                            <span class="adm-bolinha @TimePelada.Css(l)"></span> @TimePelada.Rotulo(l)
-                        </button>
-                    }
-                </div>
-                <div class="tr-time">
-                    @{
-                        var lado = abaTrocas;
-                        var todos = DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)).ToList();
-                        var plano = PlanoTempos.Montar(todos);
-                        var trocas = plano.Trocas.ToList();
-                        var nosSlots = trocas.SelectMany(t => new[] { t.Sai.Id, t.Entra.Id }).ToHashSet();
-                        var restantes = todos.Where(j => !nosSlots.Contains(j.Id)).ToList();
-                        <section class="previa-time @TimePelada.Css(lado)">
-                            <h4><span class="adm-bolinha @TimePelada.Css(lado)"></span> @TimePelada.Rotulo(lado) (@todos.Count)</h4>
+            </div>
+            <div class="tr-time">
+                @{
+                    var lado = abaTrocas;
+                    var todos = DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)).ToList();
+                    var plano = PlanoTempos.Montar(todos);
+                    var trocas = plano.Trocas.ToList();
+                    var nosSlots = trocas.SelectMany(t => new[] { t.Sai.Id, t.Entra.Id }).ToHashSet();
+                    var restantes = todos.Where(j => !nosSlots.Contains(j.Id)).ToList();
+                    <section class="previa-time @TimePelada.Css(lado)">
+                        <h4><span class="adm-bolinha @TimePelada.Css(lado)"></span> @TimePelada.Rotulo(lado) (@todos.Count)</h4>
 
-                            <h5 class="tr-titulo">Substituições do 2º tempo (@trocas.Count)</h5>
-                            @if (trocas.Count == 0)
-                            {
-                                <p class="suave">Sem substituições: o time não tem reservas.</p>
-                            }
-                            <div class="tr-pares">
+                        <h5 class="tr-titulo">Substituições do 2º tempo (@trocas.Count)</h5>
+                        @if (trocas.Count == 0)
+                        {
+                            <p class="suave">Sem substituições: o time não tem reservas.</p>
+                        }
+                        <div class="tr-pares">
                             @foreach (var t in trocas)
                             {
                                 <div class="tr-par">
                                     <CartaoTroca Atleta="t.Sai" Papel="sai" Selecionado="@(selecionadoTroca == t.Sai.Id)" Arrastando="@(arrastandoTroca == t.Sai.Id)" Desabilitado="Finalizada"
-                                                  OnIniciar="() => IniciarArrasto(t.Sai.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(t.Sai.Id)" OnToque="() => TocarTroca(t.Sai.Id)" />
+                                                 OnIniciar="() => IniciarArrasto(t.Sai.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(t.Sai.Id)" OnToque="() => TocarTroca(t.Sai.Id)" />
                                     <div class="tr-setas" aria-hidden="true">
                                         <span class="entra">Entra →</span>
                                         <span class="sai">← Sai</span>
                                     </div>
                                     <CartaoTroca Atleta="t.Entra" Papel="entra" Selecionado="@(selecionadoTroca == t.Entra.Id)" Arrastando="@(arrastandoTroca == t.Entra.Id)" Desabilitado="Finalizada"
-                                                  OnIniciar="() => IniciarArrasto(t.Entra.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(t.Entra.Id)" OnToque="() => TocarTroca(t.Entra.Id)" />
+                                                 OnIniciar="() => IniciarArrasto(t.Entra.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(t.Entra.Id)" OnToque="() => TocarTroca(t.Entra.Id)" />
                                 </div>
                             }
-                            </div>
+                        </div>
 
-                            <h5 class="tr-titulo">Lista de atletas da partida</h5>
-                            @if (restantes.Count == 0)
+                        <h5 class="tr-titulo">Lista de atletas da partida</h5>
+                        @if (restantes.Count == 0)
+                        {
+                            <p class="suave">Todos os atletas do time estão nas substituições.</p>
+                        }
+                        <div class="tr-lista">
+                            @foreach (var j in restantes)
                             {
-                                <p class="suave">Todos os atletas do time estão nas substituições.</p>
+                                <CartaoTroca Atleta="j" Papel="" Selecionado="@(selecionadoTroca == j.Id)" Arrastando="@(arrastandoTroca == j.Id)" Desabilitado="Finalizada"
+                                             OnIniciar="() => IniciarArrasto(j.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(j.Id)" OnToque="() => TocarTroca(j.Id)" />
                             }
-                            <div class="tr-lista">
-                                @foreach (var j in restantes)
-                                {
-                                    <CartaoTroca Atleta="j" Papel="" Selecionado="@(selecionadoTroca == j.Id)" Arrastando="@(arrastandoTroca == j.Id)" Desabilitado="Finalizada"
-                                                  OnIniciar="() => IniciarArrasto(j.Id)" OnFim="FimArrasto" OnSoltar="() => SoltarTroca(j.Id)" OnToque="() => TocarTroca(j.Id)" />
-                                }
-                            </div>
-                        </section>
-                    }
-                </div>
+                        </div>
+                    </section>
+                }
             </div>
         </div>
-    }
+    </div>
 }
-</div>
 
 @code {
     [SupplyParameterFromQuery(Name = "partida")] public Guid? PartidaInicial { get; set; }
+
+    private static readonly string[] Lados = { TimePelada.Vermelho, TimePelada.Amarelo };
+
+    /// <summary>Dois times de 11 (10 de linha no 1º tempo + o goleiro).</summary>
+    private const int PorTime = PlanoTempos.TitularesPrimeiroTempo + 1;
 
     private List<PartidaResumo> partidas = new();
     private List<AtletaResumo> atletas = new();
     private List<ChegadaItem> ordem = new();
     private Guid partidaId;
-    private string aba = "lista", busca = "";
-    private bool popupAdd;
-    private string? erro, aviso;
-    private bool carregando = true, sujo, salvando, registrando, salvoOk;
+    private string vista = "presenca";      // "presenca" | "times"
+    private string busca = "";
+    private string? erro;
+    private bool carregando = true, registrando;
 
     // Salvamento automático: cada mudança na lista já grava e manda para a súmula
     private bool salvandoAuto, repetirAuto;
 
-    // Popup de substituições: arrastar (ou tocar) um card sobre outro troca os dois de lugar na ordem de chegada
-    private bool popupTrocas;
-    private Guid? arrastandoTroca, selecionadoTroca;
-    private string abaTrocas = TimePelada.Vermelho;   // time mostrado no popup
-
-    // Cadastro de atleta novo
-    private string novoNome = "";
-    private HashSet<string> novasPosicoes = new();
-    private bool novoAtivo;   // padrão: fora do mercado do Cartola
-    private string? novoTimeTecnico;   // time do técnico novo (só quando marcou TEC)
-    private byte[]? fotoBytes;
-
     private bool Finalizada => partidas.FirstOrDefault(p => p.Id == partidaId)?.Finalizada == true;
-    private bool previa;
-    private string modoPrevia = "lista";   // "lista" | "campo" | "ajustar"
-    private bool previaCampo => modoPrevia == "campo";
-    private bool previaAjustar => modoPrevia == "ajustar";
-    private int tempo = 1; // tempo mostrado na prévia: 1 ou 2
 
-    // Substituições: o 1º tempo é dos 10 primeiros de cada time; do 11º em diante entram no 2º tempo, saindo de baixo para cima
-    private PlanoTempos PlanoDe(string lado) =>
-        PlanoTempos.Montar(DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)));
-    private string? PapelNoJogo(ChegadaItem a) => AnaliseTime.EhSoGoleiro(a) ? "Goleiro" : PlanoDe(a.Lado).Papel(a.Id);
-
-    // Técnico de cada time: o definido no cadastro do atleta (Atletas > editar > Time do técnico).
-    // Sem nenhum definido, valem os antigos fixos: Eduardo no Vermelho e Nilson no Amarelo.
-    private Dictionary<Guid, string> timesTecnicos = new();
-    private AtletaResumo TecnicoFixo(string lado)
-    {
-        var definido = atletas.FirstOrDefault(a => timesTecnicos.TryGetValue(a.Id, out var l) && l == lado);
-        if (definido is not null) return definido;
-        var nome = lado == TimePelada.Vermelho ? "Eduardo" : "Nilson";
-        return atletas.FirstOrDefault(a => a.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase)
-                                           && a.Posicoes.Any(x => AnaliseTime.Normalizar(x) == "TEC"))
-               ?? new AtletaResumo { Id = Guid.Empty, Nome = nome, Posicoes = new() { "TEC" } };
-    }
-    private AtletaResumo? editando;
-
-    // O goleiro entra na ordem de chegada como qualquer atleta (quem não jogou simplesmente não entra).
-    // Em cada time, o primeiro goleiro da chegada é o goleiro: ele fica sempre no topo das prévias e da súmula.
-    private AtletaResumo? GoleiroDe(string lado) => DoLado(lado).FirstOrDefault(AnaliseTime.EhSoGoleiro);
-
-    private void AplicarEdicao(AtletaResumo novo)
-    {
-        void Copiar(AtletaResumo alvo) { alvo.Nome = novo.Nome; alvo.FotoUrl = novo.FotoUrl; alvo.Posicoes = novo.Posicoes; }
-        foreach (var a in atletas.Where(x => x.Id == novo.Id)) Copiar(a);
-        foreach (var o in ordem.Where(x => x.Id == novo.Id)) Copiar(o);
-        editando = null;
-        aviso = $"{novo.Nome} atualizado.";
-    }
-    // Técnico (só a posição TEC) não aparece na chegada nem na súmula
-    private static bool EhTecnico(AtletaResumo a) =>
-        a.Posicoes.Count > 0 && a.Posicoes.All(x => AnaliseTime.Normalizar(x) == "TEC");
-
-    private void Receber(List<ChegadaItem> lista)
-    {
-        ordem = lista.Where(o => !EhTecnico(o)).ToList();
-    }
-
-    private void Organizar() => ordem = ordem.Where(o => !EhTecnico(o)).ToList();
-
-    private IEnumerable<ChegadaItem> DoLado(string lado) => ordem.Where(o => o.Lado == lado);
-    private int Contar(string lado) => ordem.Count(o => o.Lado == lado);
-
-    private int SemTime => ordem.Count(o => o.Lado == TimePelada.SemTime);
-
-    private List<AtletaResumo> Faltando => atletas
-        .Where(a => ordem.All(o => o.Id != a.Id))
-        .Where(a => !EhTecnico(a))               // técnicos nunca entram na chegada
-        .Where(a => string.IsNullOrWhiteSpace(busca)
-                    || a.Nome.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || a.PosicoesTexto.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase))
-        .ToList();
-
+    // ----- a página -----
     protected override async Task OnInitializedAsync()
     {
+        vista = Nav.Uri.Contains("/admin/times", StringComparison.OrdinalIgnoreCase) ? "times" : "presenca";
         try
         {
             partidas = await Servico.ListarPartidasAsync();
@@ -589,53 +265,182 @@
         carregando = false;
     }
 
-    private async Task AoTrocarPartida(ChangeEventArgs e)
+    // Presença ↔ Times sem recarregar (quem está sem time continua na tela); a URL acompanha.
+    private void TrocarVista(string nova)
     {
-        if (!Guid.TryParse(e.Value?.ToString(), out var id)) return;
-        partidaId = id;
-        await Carregar();
+        if (nova == vista) return;
+        vista = nova;
+        escolhido = tocado = null;
+        Nav.NavigateTo($"admin/{(nova == "times" ? "times" : "chegada")}?partida={partidaId}", replace: true);
     }
 
-    private async Task Carregar()
+    private async Task TrocarPartida(Guid id)
     {
-        erro = aviso = null;
-        salvoOk = false;
-        try { Receber(await Servico.ObterChegadaAsync(partidaId)); sujo = false; }
+        partidaId = id;
+        erro = null;
+        escolhido = tocado = null;
+        Nav.NavigateTo($"admin/{(vista == "times" ? "times" : "chegada")}?partida={id}", replace: true);
+        try { Receber(await Servico.ObterChegadaAsync(partidaId)); }
         catch (ErroAdminException ex) { erro = ex.Message; }
     }
 
-    private Task Descartar() => Carregar();
+    // =====================================================================
+    // PRESENÇA
+    // =====================================================================
+    private RenderFragment Presenca => __builder =>
+    {
+        var chegaram = ordem.Count;
+        var meta = PorTime * 2;
+        var completo = chegaram >= meta;
+        var livres = Finalizada || chegaram >= meta ? 0 : meta - chegaram;
 
-    // Quem chega entra sem time (neutro). O admin escolhe Verm. ou Amar. e só então ele é gravado na súmula.
-    // Não há regra de equilíbrio: cada time pode ter quantos atletas quiser (até LinhaSumula.MaxNumero).
+        <section class="pt-resumo @(completo ? "completo" : "")" aria-label="Resumo da chegada">
+            <div class="pt-resumo-linha">
+                <span><strong class="pt-numero">@chegaram</strong> <span class="pt-resumo-rotulo">@(chegaram == 1 ? "chegou" : "chegaram")</span></span>
+                <span class="pt-meta">@(completo ? "dois times completos" : $"faltam {meta - chegaram} para 2 times de {PorTime}")</span>
+            </div>
+            <span class="pt-barra" aria-hidden="true"><span style="width: @(Math.Min(100, chegaram * 100 / meta))%"></span></span>
+            @if (SemTime > 0)
+            {
+                <span class="pt-resumo-alerta">@(SemTime == 1 ? "1 atleta está sem time e ainda não foi para a súmula" : $"{SemTime} atletas estão sem time e ainda não foram para a súmula")</span>
+            }
+            @if (!Finalizada && (completo || SemTime > 0))
+            {
+                <button type="button" class="pt-montar" @onclick='() => TrocarVista("times")'>Montar os times ›</button>
+            }
+        </section>
+
+        <div class="pt-colunas @(Finalizada ? "" : "duas")">
+            <section class="pt-painel">
+                <h2 class="pt-titulo-lista">Ordem de chegada (@ordem.Count)</h2>
+
+                @if (!Finalizada)
+                {
+                    <button type="button" class="pt-adicionar" @onclick="AbrirJanela"><span aria-hidden="true">+</span> Marcar chegada</button>
+                }
+
+                @if (ordem.Count == 0 && livres == 0)
+                {
+                    <p class="pt-vazio">Ninguém marcado ainda.</p>
+                }
+                else
+                {
+                    <ol class="pt-lista">
+                        @for (var i = 0; i < ordem.Count; i++)
+                        {
+                            var idx = i;
+                            var a = ordem[i];
+                            <li class="pt-item @(arrastando == idx ? "arrastando" : "")" @key="a.Id"
+                                draggable="@(Finalizada ? "false" : "true")"
+                                @ondragstart="() => arrastando = idx" @ondragend="() => arrastando = -1"
+                                @ondragover="() => { }" @ondragover:preventDefault
+                                @ondrop="() => Soltar(idx)" @ondrop:preventDefault>
+                                <span class="pt-ordem">@(idx + 1)</span>
+                                <FotoJogador Nome="@a.Nome" FotoUrl="@a.FotoUrl" Posicoes="@a.Posicoes" Tamanho="40" />
+                                <span class="pt-dados">
+                                    <span class="pt-nome">@a.Nome</span>
+                                    <span class="pt-posicoes">
+                                        @(a.Posicoes.Count == 0 ? "sem posição" : a.PosicoesTexto)
+                                        @if (PapelNoJogo(a) is { } papel && a.Lado != TimePelada.SemTime)
+                                        {
+                                            <span class="pt-papel @(papel.StartsWith("2º") ? "entra" : papel.StartsWith("1º") ? "sai" : "")">· @papel</span>
+                                        }
+                                    </span>
+                                </span>
+                                @if (a.Lado == TimePelada.SemTime)
+                                {
+                                    <span class="pt-etiqueta">Sem time</span>
+                                }
+                                else
+                                {
+                                    <span class="adm-bolinha @TimePelada.Css(a.Lado)" title="@TimePelada.Rotulo(a.Lado)"></span>
+                                }
+                                @if (!Finalizada)
+                                {
+                                    <span class="pt-acoes">
+                                        <button type="button" class="pt-icone" aria-label="Subir @a.Nome" disabled="@(idx == 0)" @onclick="() => Mover(idx, -1)">▲</button>
+                                        <button type="button" class="pt-icone" aria-label="Descer @a.Nome" disabled="@(idx == ordem.Count - 1)" @onclick="() => Mover(idx, 1)">▼</button>
+                                        <button type="button" class="pt-icone tirar" aria-label="Tirar @a.Nome da lista" @onclick="() => Remover(idx)">×</button>
+                                    </span>
+                                }
+                            </li>
+                        }
+                        @for (var k = 1; k <= Math.Min(2, livres); k++)
+                        {
+                            <li class="pt-item vaga-livre" aria-hidden="true">
+                                <span class="pt-ordem">@(chegaram + k)</span>
+                                <span class="pt-dados">vaga livre</span>
+                            </li>
+                        }
+                        @if (livres > 2)
+                        {
+                            <li class="pt-mais-vagas">+ @(livres - 2) vagas livres</li>
+                        }
+                    </ol>
+                }
+            </section>
+
+            @* Quem ainda não chegou: no computador, a coluna da direita; no celular, a janela do "+ Marcar chegada". *@
+            @if (!Finalizada)
+            {
+                <section class="pt-painel pt-coluna-falta">
+                    <h2>Ainda não chegaram (@Faltando.Count)</h2>
+                    <p class="pt-subtitulo">Toque em Chegou na ordem em que chegam.</p>
+                    @QuemFalta
+                    <button type="button" class="pt-criar" @onclick="AbrirCriarAtleta">+ Criar novo atleta</button>
+                </section>
+            }
+        </div>
+    };
+
+    // A lista de quem falta (com busca): a mesma na coluna do computador e na janela do celular.
+    private RenderFragment QuemFalta => __builder =>
+    {
+        <div class="pt-busca">
+            <IconeUi Nome="lupa" Tamanho="18" />
+            <input type="search" placeholder="Buscar pelo nome ou posição…" @bind="busca" @bind:event="oninput" aria-label="Buscar atleta" />
+        </div>
+        @if (Faltando.Count == 0)
+        {
+            <p class="pt-vazio">@(string.IsNullOrWhiteSpace(busca) ? "Todos os atletas já chegaram." : "Nenhum atleta encontrado. Crie um novo.")</p>
+        }
+        <ul class="pt-falta">
+            @foreach (var a in Faltando)
+            {
+                var atl = a;
+                <li class="pt-item" @key="atl.Id">
+                    <FotoJogador Nome="@atl.Nome" FotoUrl="@atl.FotoUrl" Posicoes="@atl.Posicoes" Tamanho="36" />
+                    <span class="pt-dados">
+                        <span class="pt-nome">@atl.Nome</span>
+                        <span class="pt-posicoes">@atl.PosicoesTexto</span>
+                    </span>
+                    <button type="button" class="pt-icone" title="Editar @atl.Nome" aria-label="Editar @atl.Nome" @onclick="() => editando = atl"><IconeUi Nome="lapis" Tamanho="15" /></button>
+                    <button type="button" class="pt-chegou" @onclick="() => Adicionar(atl)">Chegou</button>
+                </li>
+            }
+        </ul>
+    };
+
+    private List<AtletaResumo> Faltando => atletas
+        .Where(a => ordem.All(o => o.Id != a.Id))
+        .Where(a => !EhTecnico(a))               // técnicos nunca entram na chegada
+        .Where(a => string.IsNullOrWhiteSpace(busca)
+                    || a.Nome.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || a.PosicoesTexto.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private bool janelaChegada, criandoAtleta;
+
+    private void AbrirJanela() { busca = ""; criandoAtleta = false; janelaChegada = true; }
+    private void AbrirCriarAtleta() { novoNome = busca.Trim(); criandoAtleta = true; janelaChegada = true; }
+    private void FecharJanela() { janelaChegada = false; criandoAtleta = false; }
+
+    // Quem chega entra sem time e vai para o fim da fila. O time se escolhe na aba Times.
     private void Adicionar(AtletaResumo a)
     {
         if (Finalizada) return;
         ordem.Add(Para(a, TimePelada.SemTime));
         Marcar();
-        aviso = $"{a.Nome} entrou na chegada sem time. Marque Verm. ou Amar. para salvar na súmula.";
-    }
-
-    // Botões Verm./Amar. de um atleta (usados na aba "Ajustar times" da prévia)
-    private RenderFragment TrocaDeTime(ChegadaItem a) => @<div class="adm-seg" role="group" aria-label="Time de @a.Nome" style="margin-left:auto">
-        <button type="button" class="vermelho @(a.Lado == TimePelada.Vermelho ? "on" : "")" disabled="@Finalizada" @onclick="() => MudarLado(a, TimePelada.Vermelho)">Verm.</button>
-        <button type="button" class="amarelo @(a.Lado == TimePelada.Amarelo ? "on" : "")" disabled="@Finalizada" @onclick="() => MudarLado(a, TimePelada.Amarelo)">Amar.</button>
-    </div>;
-
-    private static ChegadaItem Para(AtletaResumo a, string lado) =>
-        new() { Id = a.Id, Nome = a.Nome, FotoUrl = a.FotoUrl, Posicoes = a.Posicoes, Lado = lado };
-
-    private async Task MudarLado(ChegadaItem a, string lado)
-    {
-        if (a.Lado == lado) return;
-        if (Contar(lado) >= LinhaSumula.MaxNumero)
-        {
-            erro = $"O time {TimePelada.Rotulo(lado)} já tem {LinhaSumula.MaxNumero} atletas.";
-            return;
-        }
-        a.Lado = lado;
-        Marcar();
-        await AutoSalvar();
     }
 
     private int arrastando = -1;
@@ -668,50 +473,393 @@
         await AutoSalvar();
     }
 
-    /// <summary>
-    /// Grava a chegada sozinha a cada mudança. Quem ainda está sem time não vai junto (o banco precisa do time):
-    /// ele fica na tela, marcado como pendente, e é salvo assim que o admin escolher Verm. ou Amar.
-    /// Toques em sequência não se atropelam: se já estiver salvando, grava de novo no final com o estado mais novo.
-    /// </summary>
-    private async Task AutoSalvar()
+    // ----- Cadastro de atleta novo (já marca a chegada) -----
+    private string novoNome = "";
+    private HashSet<string> novasPosicoes = new();
+    private bool novoAtivo;   // padrão: fora do mercado do Cartola
+    private string? novoTimeTecnico;
+    private byte[]? fotoBytes;
+
+    private RenderFragment FormularioNovo => __builder =>
     {
-        if (Finalizada) return;
-        if (salvandoAuto) { repetirAuto = true; return; }
+        <div class="pt-form">
+            <label class="adm-rotulo" for="nome">Nome</label>
+            <input id="nome" class="adm-campo" @bind="novoNome" @bind:event="oninput" maxlength="40" autocomplete="off" />
 
-        salvandoAuto = true;
-        try
-        {
-            do
+            <span class="adm-rotulo">Posições que joga</span>
+            <div class="adm-chips">
+                @foreach (var (sigla, nome) in PosicoesAtleta.Todas)
+                {
+                    var s = sigla;
+                    <button type="button" class="adm-chip @(novasPosicoes.Contains(s) ? "on" : "")" aria-pressed="@novasPosicoes.Contains(s)"
+                            @onclick="() => AlternarPosicao(s)">
+                        @sigla <small>@nome</small>
+                    </button>
+                }
+            </div>
+
+            @if (novasPosicoes.Contains("TEC"))
             {
-                repetirAuto = false;
-                var paraSalvar = ordem.Where(o => o.Lado != TimePelada.SemTime).ToList();
-                await Servico.SalvarChegadaAsync(partidaId, paraSalvar);
+                <div class="cartola-status adm-topo-gap">
+                    <div class="cartola-status-info">
+                        <strong>Time do técnico</strong>
+                        <small>@(novoTimeTecnico is null ? "Sem time: o técnico não pontua." : $"Pontua pela média dos atletas do {TimePelada.Rotulo(novoTimeTecnico)} na partida.")</small>
+                    </div>
+                    <div class="cartola-seg" role="radiogroup" aria-label="Time do técnico">
+                        <button type="button" role="radio" aria-checked="@(novoTimeTecnico == TimePelada.Vermelho)" class="@(novoTimeTecnico == TimePelada.Vermelho ? "sel" : "")" @onclick="() => novoTimeTecnico = TimePelada.Vermelho">Vermelho</button>
+                        <button type="button" role="radio" aria-checked="@(novoTimeTecnico == TimePelada.Amarelo)" class="@(novoTimeTecnico == TimePelada.Amarelo ? "sel" : "")" @onclick="() => novoTimeTecnico = TimePelada.Amarelo">Amarelo</button>
+                        <button type="button" role="radio" aria-checked="@(novoTimeTecnico is null)" class="@(novoTimeTecnico is null ? "sel" : "")" @onclick="() => novoTimeTecnico = null">Sem time</button>
+                    </div>
+                </div>
             }
-            while (repetirAuto);
 
-            erro = null;
-            salvoOk = true;
-            sujo = SemTime > 0;
-            aviso = SemTime > 0
-                ? $"Salvo na súmula. {SemTime} atleta(s) sem time ainda não foram salvos: marque Verm. ou Amar."
-                : "Salvo automaticamente. Os atletas já estão na súmula.";
-        }
-        catch (ErroAdminException ex)
-        {
-            erro = ex.Message;
-            sujo = true;
-            salvoOk = false;
-        }
-        finally { salvandoAuto = false; }
+            <span class="adm-rotulo">Foto</span>
+            <SeletorFoto Nome="@novoNome" Posicoes="@novasPosicoes" Tamanho="64" @bind-Foto="fotoBytes" />
+
+            <div class="cartola-status adm-topo-gap">
+                <div class="cartola-status-info">
+                    <strong>Ativo para o Cartola</strong>
+                    <small>@(novoAtivo ? "Aparece no mercado para os usuários escalarem." : "Não aparece no mercado para os usuários escalarem.")</small>
+                </div>
+                <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Cartola">
+                    <button type="button" role="radio" aria-checked="@novoAtivo" class="@(novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = true">Ativo</button>
+                    <button type="button" role="radio" aria-checked="@(!novoAtivo)" class="@(!novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = false">Não ativo</button>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(erro))
+            {
+                <p class="erro">@erro</p>
+            }
+            <button type="button" class="botao adm-topo-gap" disabled="@registrando" @onclick="RegistrarEAdicionar">
+                @(registrando ? "Registrando…" : novasPosicoes.Count > 0 && novasPosicoes.All(x => x == "TEC") ? "Criar técnico" : "Criar e marcar a chegada")
+            </button>
+            <button type="button" class="pt-texto" @onclick="() => criandoAtleta = false">‹ Voltar para a lista</button>
+        </div>
+    };
+
+    private void AlternarPosicao(string sigla)
+    {
+        if (!novasPosicoes.Remove(sigla)) novasPosicoes.Add(sigla);
     }
 
-    // ----- Substituições (popup) -----
-    private void AbrirTrocas() { erro = aviso = null; arrastandoTroca = selecionadoTroca = null; popupTrocas = true; }
+    private async Task RegistrarEAdicionar()
+    {
+        erro = null;
+        if (string.IsNullOrWhiteSpace(novoNome)) { erro = "Informe o nome do atleta."; return; }
+        if (novasPosicoes.Count == 0) { erro = "Escolha ao menos uma posição."; return; }
+        registrando = true;
+        try
+        {
+            string? url = fotoBytes is null ? null : await Servico.EnviarFotoAsync(fotoBytes);
+            var ordemPosicoes = PosicoesAtleta.Todas.Select(p => p.Sigla).Where(novasPosicoes.Contains);
+            var novo = await Servico.RegistrarAtletaAsync(novoNome.Trim(), ordemPosicoes, url, novoAtivo);
+            if (novasPosicoes.Contains("TEC") && novoTimeTecnico is not null)
+            {
+                await Servico.DefinirTimeTecnicoAsync(novo.Id, novoTimeTecnico);
+                timesTecnicos[novo.Id] = novoTimeTecnico;
+            }
+
+            atletas.Add(novo);
+            atletas = atletas.OrderBy(a => a.Nome, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (!EhTecnico(novo))
+            {
+                ordem.Add(Para(novo, TimePelada.SemTime));   // técnicos não entram na chegada
+                Organizar();
+            }
+
+            novoNome = ""; novoAtivo = false; novasPosicoes = new(); fotoBytes = null; novoTimeTecnico = null;
+            busca = "";
+            criandoAtleta = false;
+            janelaChegada = false;
+        }
+        catch (ErroAdminException ex) { erro = ex.Message; }
+        registrando = false;
+    }
+
+    private AtletaResumo? editando;
+
+    private void AplicarEdicao(AtletaResumo novo)
+    {
+        void Copiar(AtletaResumo alvo) { alvo.Nome = novo.Nome; alvo.FotoUrl = novo.FotoUrl; alvo.Posicoes = novo.Posicoes; }
+        foreach (var a in atletas.Where(x => x.Id == novo.Id)) Copiar(a);
+        foreach (var o in ordem.Where(x => x.Id == novo.Id)) Copiar(o);
+        editando = null;
+    }
+
+    // =====================================================================
+    // TIMES
+    // =====================================================================
+    private string vistaTimes = "lista";   // "lista" | "campo"
+    private int tempo = 1;                  // no Campo: 1º ou 2º tempo
+    private Guid? escolhido;                // tocado no BANCO, esperando o time
+    private Guid? tocado;                   // tocado num time: mostra as opções
+
+    private RenderFragment Times => __builder =>
+    {
+        var banco = ordem.Where(o => o.Lado == TimePelada.SemTime).ToList();
+
+        <div class="pt-topo-times">
+            @if (!Finalizada && ordem.Count > 1)
+            {
+                <button type="button" class="botao pt-sortear" @onclick="Sortear">Sortear times</button>
+            }
+            @if (ordem.Any(o => o.Lado != TimePelada.SemTime))
+            {
+                <button type="button" class="botao-sec" disabled="@Finalizada" @onclick="AbrirTrocas"><IconeUi Nome="troca" Tamanho="18" /> Substituições</button>
+                @* Mandar os times no grupo do WhatsApp (os geradores do Rivvals, Services/CartoesDoApp) *@
+                <BotaoCompartilhar Montar="CartaoDosTimesAsync" Texto="Compartilhar os times" Compacto="true" />
+            }
+        </div>
+
+        @if (ordem.Count == 0)
+        {
+            <div class="pt-painel">
+                <p class="pt-vazio">Ninguém chegou ainda. Marque a chegada na aba Presença.</p>
+                <button type="button" class="pt-montar" @onclick='() => TrocarVista("presenca")'>‹ Ir para a Presença</button>
+            </div>
+            return;
+        }
+
+        @* ---------- O BANCO: quem chegou e não tem time ---------- *@
+        @if (banco.Count > 0)
+        {
+            <section class="pt-banco" aria-label="Sem time">
+                <div class="pt-cab-banco">
+                    <span class="pt-rotulo-banco">Banco · sem time · @banco.Count</span>
+                    @if (escolhido is not null)
+                    {
+                        <button type="button" class="pt-link" @onclick="() => escolhido = null">cancelar</button>
+                    }
+                    else if (!Finalizada)
+                    {
+                        <span class="pt-dica-banco">toque e escolha o time</span>
+                    }
+                </div>
+                <div class="pt-fichas-banco">
+                    @foreach (var a in banco)
+                    {
+                        var id = a.Id;
+                        <button type="button" class="pt-ficha-banco @(escolhido == id ? "escolhida" : "") @(escolhido is not null && escolhido != id ? "apagada" : "")"
+                                @key="id" disabled="@Finalizada" aria-pressed="@(escolhido == id ? "true" : "false")"
+                                @onclick="() => Escolher(id)">
+                            <FotoJogador Nome="@a.Nome" FotoUrl="@a.FotoUrl" Posicoes="@a.Posicoes" Tamanho="26" />
+                            <span class="pt-ordem-banco">@(ordem.IndexOf(a) + 1)</span>
+                            <span>@a.Nome</span>
+                            <span class="pt-sigla">@Sigla(a)</span>
+                        </button>
+                    }
+                </div>
+            </section>
+        }
+
+        @* ---------- Lista | Campo ---------- *@
+        <div class="pt-linha-vistas">
+            @if (vistaTimes == "campo")
+            {
+                <div class="pt-vistas" role="group" aria-label="Tempo de jogo">
+                    <button type="button" class="pt-vista @(tempo == 1 ? "escolhida" : "")" aria-pressed="@(tempo == 1)" @onclick="() => tempo = 1">1º tempo</button>
+                    <button type="button" class="pt-vista @(tempo == 2 ? "escolhida" : "")" aria-pressed="@(tempo == 2)" @onclick="() => tempo = 2">2º tempo</button>
+                </div>
+            }
+            <span class="pt-espaco"></span>
+            <div class="pt-vistas" role="group" aria-label="Como ver os times">
+                <button type="button" class="pt-vista @(vistaTimes == "lista" ? "escolhida" : "")" aria-pressed="@(vistaTimes == "lista")" @onclick='() => vistaTimes = "lista"'>Lista</button>
+                <button type="button" class="pt-vista @(vistaTimes == "campo" ? "escolhida" : "")" aria-pressed="@(vistaTimes == "campo")" @onclick='() => vistaTimes = "campo"'>Campo</button>
+            </div>
+        </div>
+
+        @if (vistaTimes == "lista")
+        {
+            <div class="pt-colunas-times">
+                @foreach (var lado in Lados)
+                {
+                    var l = lado;
+                    var doLado = DoLado(lado).ToList();
+                    var outro = lado == TimePelada.Vermelho ? TimePelada.Amarelo : TimePelada.Vermelho;
+                    <section class="pt-coluna-time @TimePelada.Css(lado)" @key="lado">
+                        <div class="pt-cab-coluna">
+                            <span class="pt-nome-time"><span class="adm-bolinha @TimePelada.Css(lado)"></span>@TimePelada.Rotulo(lado)</span>
+                            <span class="pt-contagem">@doLado.Count/@PorTime</span>
+                        </div>
+                        <div class="pt-posicoes">@Contagem(doLado)</div>
+                        @foreach (var a in OrdemNoTime(doLado))
+                        {
+                            var at = a;
+                            var aberto = tocado == at.Id;
+                            <button type="button" class="pt-ficha @(aberto ? "tocada" : "")" @key="at.Id" disabled="@Finalizada"
+                                    aria-expanded="@(aberto ? "true" : "false")" @onclick="() => TocarNoTime(l, at)">
+                                <FotoJogador Nome="@at.Nome" FotoUrl="@at.FotoUrl" Posicoes="@at.Posicoes" Tamanho="32" />
+                                <span class="pt-ficha-nome">
+                                    @at.Nome
+                                    @if (PapelNoJogo(at) is { } papel)
+                                    {
+                                        <small class="pt-papel @(papel.StartsWith("2º") ? "entra" : papel.StartsWith("1º") ? "sai" : "")">@papel</small>
+                                    }
+                                </span>
+                                <span class="pt-sigla">@Sigla(at)</span>
+                            </button>
+                            @if (aberto)
+                            {
+                                <div class="pt-opcoes" @key="(at.Id, 1)">
+                                    <button type="button" class="pt-opcao" @onclick="() => MudarLado(at, TimePelada.SemTime)">↩ Banco</button>
+                                    <button type="button" class="pt-opcao @TimePelada.Css(outro)" @onclick="() => MudarLado(at, outro)">
+                                        <span class="adm-bolinha @TimePelada.Css(outro)"></span>@TimePelada.Rotulo(outro)
+                                    </button>
+                                </div>
+                            }
+                        }
+                        @if (escolhido is { } quem && ordem.FirstOrDefault(o => o.Id == quem) is { } escolhidoItem)
+                        {
+                            <button type="button" class="pt-por-aqui" @onclick="() => MudarLado(escolhidoItem, l)">+ pôr @escolhidoItem.Nome aqui</button>
+                        }
+                        else if (doLado.Count == 0)
+                        {
+                            <p class="pt-vazio">Ninguém ainda.</p>
+                        }
+                    </section>
+                }
+            </div>
+            @if (!Finalizada && ordem.Any(o => o.Lado != TimePelada.SemTime))
+            {
+                <p class="pt-dica">Toque num atleta do time para mandar ao banco ou trocar de time.</p>
+            }
+        }
+        else
+        {
+            <div class="pt-campos">
+                @foreach (var lado in Lados)
+                {
+                    var l = lado;
+                    var todos = DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)).ToList();
+                    var plano = PlanoTempos.Montar(todos);
+                    var jogadores = tempo == 1 ? plano.Primeiro : plano.Segundo;
+                    var goleiro = GoleiroDe(lado);
+                    var an = AnaliseTime.Analisar(jogadores, TecnicoFixo(lado), goleiro);
+                    <section class="pt-coluna-time @TimePelada.Css(lado)">
+                        <div class="pt-cab-coluna">
+                            <span class="pt-nome-time"><span class="adm-bolinha @TimePelada.Css(lado)"></span>@TimePelada.Rotulo(lado)</span>
+                            <span class="pt-contagem">@an.Tatica.Nome · @an.Preenchidas/@an.Vagas</span>
+                        </div>
+                        @if (escolhido is { } quem && ordem.FirstOrDefault(o => o.Id == quem) is { } escolhidoItem)
+                        {
+                            <button type="button" class="pt-por-aqui" @onclick="() => MudarLado(escolhidoItem, l)">+ pôr @escolhidoItem.Nome no @TimePelada.Rotulo(l)</button>
+                        }
+                        @if (goleiro is null && todos.Count > 0)
+                        {
+                            <p class="pt-nota">Sem goleiro: quem tem GOL cadastrado pode ocupar a vaga.</p>
+                        }
+                        <div class="previa-campo">
+                            <CampoTatico Escalacao="an.ParaCampo()" />
+                        </div>
+                        <ReservasPrevia Reservas="an.Reservas" />
+                        <SubstituicoesPrevia Plano="plano" />
+                    </section>
+                }
+            </div>
+        }
+    };
+
+    private void Escolher(Guid id)
+    {
+        tocado = null;
+        escolhido = escolhido == id ? null : id;
+    }
+
+    // Com alguém do banco escolhido, tocar num time põe ele lá; senão, abre as opções do atleta tocado.
+    private async Task TocarNoTime(string lado, ChegadaItem atleta)
+    {
+        if (escolhido is { } quem && ordem.FirstOrDefault(o => o.Id == quem) is { } item)
+        {
+            await MudarLado(item, lado);
+            return;
+        }
+        tocado = tocado == atleta.Id ? null : atleta.Id;
+    }
+
+    // O goleiro primeiro; depois a ordem de chegada.
+    private IEnumerable<ChegadaItem> OrdemNoTime(List<ChegadaItem> doLado) =>
+        doLado.OrderBy(a => AnaliseTime.EhSoGoleiro(a) ? 0 : 1).ThenBy(a => ordem.IndexOf(a));
+
+    private static string Sigla(AtletaResumo a) =>
+        a.Posicoes.Count == 0 ? "—" : AnaliseTime.Normalizar(a.Posicoes[0]);
+
+    // "GOL 1 · ZAG 2 · MEI 3"
+    private static string Contagem(List<ChegadaItem> doLado) =>
+        string.Join(" · ", AnaliseTime.Siglas.Where(s => s != "TEC")
+            .Select(s => (s, n: doLado.Count(a => Sigla(a) == s))).Where(x => x.n > 0).Select(x => $"{x.s} {x.n}"));
+
+    private async Task MudarLado(ChegadaItem a, string lado)
+    {
+        escolhido = tocado = null;
+        if (a.Lado == lado) return;
+        if (lado != TimePelada.SemTime && Contar(lado) >= LinhaSumula.MaxNumero)
+        {
+            erro = $"O time {TimePelada.Rotulo(lado)} já tem {LinhaSumula.MaxNumero} atletas.";
+            return;
+        }
+        a.Lado = lado;
+        Marcar();
+        await AutoSalvar();
+    }
+
+    // ----- Sortear times (equilibrado) -----
+    private Dictionary<Guid, string>? previaSorteio;
+
+    /// <summary>
+    /// Sorteio equilibrado de todos que chegaram: um goleiro para cada lado e, posição por posição (a primeira de
+    /// cada atleta), quem entra vai para o time com menos daquela posição; empate, o que tem menos gente; empate
+    /// de novo, sorteado. Só vale depois de "Salvar estes times".
+    /// </summary>
+    private void Sortear()
+    {
+        var sorte = Random.Shared;
+        var contagem = Lados.ToDictionary(l => l, _ => new Dictionary<string, int>());
+        var total = Lados.ToDictionary(l => l, _ => 0);
+        var resultado = new Dictionary<Guid, string>();
+
+        var grupos = ordem
+            .OrderBy(_ => sorte.Next())
+            .GroupBy(a => AnaliseTime.EhSoGoleiro(a) ? "GOL" : Sigla(a))
+            .OrderBy(g => Array.IndexOf(new[] { "GOL", "ZAG", "LAT", "MEI", "ATA" }, g.Key) is var i && i < 0 ? 99 : i);
+
+        foreach (var grupo in grupos)
+            foreach (var a in grupo)
+            {
+                var lado = Lados
+                    .OrderBy(l => contagem[l].GetValueOrDefault(grupo.Key))
+                    .ThenBy(l => total[l])
+                    .ThenBy(_ => sorte.Next())
+                    .First();
+                resultado[a.Id] = lado;
+                contagem[lado][grupo.Key] = contagem[lado].GetValueOrDefault(grupo.Key) + 1;
+                total[lado]++;
+            }
+
+        previaSorteio = resultado;
+    }
+
+    private async Task SalvarSorteio()
+    {
+        if (previaSorteio is null) return;
+        foreach (var o in ordem)
+            if (previaSorteio.TryGetValue(o.Id, out var lado)) o.Lado = lado;
+        previaSorteio = null;
+        Marcar();
+        await AutoSalvar();
+    }
+
+    // ----- Substituições (janela) -----
+    private bool popupTrocas;
+    private Guid? arrastandoTroca, selecionadoTroca;
+    private string abaTrocas = TimePelada.Vermelho;
+
+    private void AbrirTrocas() { erro = null; arrastandoTroca = selecionadoTroca = null; popupTrocas = true; }
     private void TrocarAbaTrocas(string lado) { abaTrocas = lado; selecionadoTroca = null; arrastandoTroca = null; }
     private void FecharTrocas() { popupTrocas = false; arrastandoTroca = selecionadoTroca = null; }
 
-    // O 2º tempo sai da ordem de chegada (PlanoTempos): quem sai/entra em cada vaga depende da posição de cada atleta na ordem.
-    // Trocar dois atletas de lugar na ordem do time é, portanto, trocar quem ocupa cada vaga, e já vale na súmula.
+    // O 2º tempo sai da ordem de chegada (PlanoTempos): trocar dois atletas de lugar na ordem do time é trocar quem
+    // ocupa cada vaga, e já vale na súmula.
     private async Task TrocarPosicoes(Guid a, Guid b)
     {
         if (a == b || Finalizada) return;
@@ -731,7 +879,6 @@
         if (origem is { } o) await TrocarPosicoes(o, destino);
     }
 
-    // Toque (celular): o primeiro toque seleciona, o segundo troca com o card tocado
     private async Task TocarTroca(Guid id)
     {
         if (selecionadoTroca is not { } sel) { selecionadoTroca = id; return; }
@@ -742,67 +889,78 @@
     private void IniciarArrasto(Guid id) => arrastandoTroca = id;
     private void FimArrasto() => arrastandoTroca = null;
 
-    private void Marcar() { Organizar(); sujo = true; salvoOk = false; aviso = null; erro = null; }
+    // =====================================================================
+    // Comum
+    // =====================================================================
 
-    private async Task Salvar()
+    // Substituições: o 1º tempo é dos 10 primeiros de cada time; do 11º em diante entram no 2º tempo
+    private PlanoTempos PlanoDe(string lado) =>
+        PlanoTempos.Montar(DoLado(lado).Where(j => !AnaliseTime.EhSoGoleiro(j)));
+    private string? PapelNoJogo(ChegadaItem a) => AnaliseTime.EhSoGoleiro(a) ? "Goleiro" : PlanoDe(a.Lado).Papel(a.Id);
+
+    // Técnico de cada time: o definido no cadastro do atleta (Atletas > editar > Time do técnico).
+    // Sem nenhum definido, valem os antigos fixos: Eduardo no Vermelho e Nilson no Amarelo.
+    private Dictionary<Guid, string> timesTecnicos = new();
+    private AtletaResumo TecnicoFixo(string lado)
     {
-        erro = aviso = null; salvoOk = false;
-        var semTime = ordem.Where(o => o.Lado == TimePelada.SemTime).Select(o => o.Nome).ToList();
-        if (semTime.Count > 0)
-        {
-            erro = "Marque o time (Verm. ou Amar.) de: " + string.Join(", ", semTime) + ".";
-            return;
-        }
-        salvando = true;
-        try
-        {
-            await Servico.SalvarChegadaAsync(partidaId, ordem);
-            sujo = false;
-            salvoOk = true;
-            aviso = "Ordem de chegada salva. Os atletas já estão na súmula.";
-        }
-        catch (ErroAdminException ex) { erro = ex.Message; }
-        salvando = false;
+        var definido = atletas.FirstOrDefault(a => timesTecnicos.TryGetValue(a.Id, out var l) && l == lado);
+        if (definido is not null) return definido;
+        var nome = lado == TimePelada.Vermelho ? "Eduardo" : "Nilson";
+        return atletas.FirstOrDefault(a => a.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase)
+                                           && a.Posicoes.Any(x => AnaliseTime.Normalizar(x) == "TEC"))
+               ?? new AtletaResumo { Id = Guid.Empty, Nome = nome, Posicoes = new() { "TEC" } };
     }
 
-    // ----- Cadastro de atleta novo -----
-    private void AlternarPosicao(string sigla)
+    // Em cada time, o primeiro goleiro da chegada é o goleiro.
+    private AtletaResumo? GoleiroDe(string lado) => DoLado(lado).FirstOrDefault(AnaliseTime.EhSoGoleiro);
+
+    // Técnico (só a posição TEC) não aparece na chegada nem na súmula
+    private static bool EhTecnico(AtletaResumo a) =>
+        a.Posicoes.Count > 0 && a.Posicoes.All(x => AnaliseTime.Normalizar(x) == "TEC");
+
+    private Task<CartaoCompartilhado?> CartaoDosTimesAsync()
     {
-        if (!novasPosicoes.Remove(sigla)) novasPosicoes.Add(sigla);
+        List<string> Do(string lado) => ordem.Where(o => o.Lado == lado).Select(o => o.Nome).ToList();
+        var partida = partidas.FirstOrDefault(p => p.Id == partidaId);
+        return Task.FromResult(CartoesDoApp.DosTimes(Do(TimePelada.Vermelho), Do(TimePelada.Amarelo), Do(TimePelada.SemTime),
+            partida?.Rodada, partida?.DataHora));
     }
 
-    private async Task RegistrarEAdicionar()
+    private void Receber(List<ChegadaItem> lista) => ordem = lista.Where(o => !EhTecnico(o)).ToList();
+    private void Organizar() => ordem = ordem.Where(o => !EhTecnico(o)).ToList();
+
+    private IEnumerable<ChegadaItem> DoLado(string lado) => ordem.Where(o => o.Lado == lado);
+    private int Contar(string lado) => ordem.Count(o => o.Lado == lado);
+    private int SemTime => ordem.Count(o => o.Lado == TimePelada.SemTime);
+
+    private static ChegadaItem Para(AtletaResumo a, string lado) =>
+        new() { Id = a.Id, Nome = a.Nome, FotoUrl = a.FotoUrl, Posicoes = a.Posicoes, Lado = lado };
+
+    private void Marcar() { Organizar(); erro = null; }
+
+    /// <summary>
+    /// Grava a chegada sozinha a cada mudança. Quem ainda está sem time não vai junto (o banco precisa do time):
+    /// fica no banco da aba Times até ganhar um time. Toques em sequência não se atropelam: se já estiver salvando,
+    /// grava de novo no final com o estado mais novo.
+    /// </summary>
+    private async Task AutoSalvar()
     {
-        erro = aviso = null;
-        if (string.IsNullOrWhiteSpace(novoNome)) { erro = "Informe o nome do atleta."; return; }
-        if (novasPosicoes.Count == 0) { erro = "Escolha ao menos uma posição."; return; }
-        registrando = true;
+        if (Finalizada) return;
+        if (salvandoAuto) { repetirAuto = true; return; }
+
+        salvandoAuto = true;
         try
         {
-            string? url = fotoBytes is null ? null : await Servico.EnviarFotoAsync(fotoBytes);
-            var ordemPosicoes = PosicoesAtleta.Todas.Select(p => p.Sigla).Where(novasPosicoes.Contains);
-            var novo = await Servico.RegistrarAtletaAsync(novoNome.Trim(), ordemPosicoes, url, novoAtivo);
-            if (novasPosicoes.Contains("TEC") && novoTimeTecnico is not null)
+            do
             {
-                await Servico.DefinirTimeTecnicoAsync(novo.Id, novoTimeTecnico);
-                timesTecnicos[novo.Id] = novoTimeTecnico;
+                repetirAuto = false;
+                var paraSalvar = ordem.Where(o => o.Lado != TimePelada.SemTime).ToList();
+                await Servico.SalvarChegadaAsync(partidaId, paraSalvar);
             }
-
-            atletas.Add(novo);
-            atletas = atletas.OrderBy(a => a.Nome, StringComparer.CurrentCultureIgnoreCase).ToList();
-            ordem.Add(Para(novo, TimePelada.SemTime));
-            Organizar();
-            sujo = true;
-
-            var situacao = novoAtivo ? "ativo" : "inativo";
-            novoNome = ""; novoAtivo = false; novasPosicoes = new(); fotoBytes = null; novoTimeTecnico = null;
-            aba = "lista";
-
-            aviso = EhTecnico(novo)
-                ? $"Técnico {novo.Nome} registrado ({situacao} no Cartola){(timesTecnicos.TryGetValue(novo.Id, out var tt) ? $", time {TimePelada.Rotulo(tt)}" : ", sem time")}. Técnicos não entram na chegada."
-                : $"{novo.Nome} registrado ({situacao} no Cartola) e adicionado à chegada sem time. Marque Verm. ou Amar. para salvar na súmula.";
+            while (repetirAuto);
+            erro = null;
         }
         catch (ErroAdminException ex) { erro = ex.Message; }
-        registrando = false;
+        finally { salvandoAuto = false; }
     }
 }

@@ -1,0 +1,509 @@
+/* Perfil (Pages/Clube.razor): o topo com a pessoa, as abas Eu e Meu clube.
+   A aba Eu usa a ficha da tela de Gols (estatisticas.css); aqui fica só o que é do perfil. */
+
+.pagina.clube.perfil {
+    max-width: 1100px;
+    display: flex;
+    flex-direction: column;
+    gap: .8rem;
+}
+
+/* ----- topo ----- */
+.pf-topo {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.pf-foto {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+}
+
+.pf-lapis {
+    position: absolute;
+    left: -4px;
+    bottom: -2px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 2px solid var(--fundo);
+    background: var(--acento);
+    color: #04241a;
+    cursor: pointer;
+    padding: 0;
+}
+
+.pf-escudo-mini {
+    position: absolute;
+    right: -10px;
+    bottom: -6px;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,.5));
+}
+
+.pf-quem {
+    display: flex;
+    flex-direction: column;
+    gap: .2rem;
+    min-width: 0;
+}
+
+    .pf-quem h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+    }
+
+    .pf-quem p {
+        margin: 0;
+        font-size: .9rem;
+    }
+
+.pf-abas {
+    margin: 0;
+}
+
+/* ----- aba Eu ----- */
+.perfil .ficha.sem-cabeca {
+    margin: 0;
+}
+
+.pf-sem-vinculo {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    align-items: flex-start;
+}
+
+    .pf-sem-vinculo p {
+        margin: 0;
+    }
+
+.pf-link, .pf-link-botao {
+    color: var(--acento);
+    font-size: .9rem;
+    text-decoration: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    align-self: flex-start;
+}
+
+    .pf-link:hover, .pf-link-botao:hover {
+        text-decoration: underline;
+    }
+
+/* ----- aba Meu clube ----- */
+.pf-clube, .pf-col {
+    display: flex;
+    flex-direction: column;
+    gap: .8rem;
+    min-width: 0;
+}
+
+.pf-clube-topo {
+    position: relative;
+}
+
+.pf-nome-clube {
+    font-size: 1.15rem;
+}
+
+.pf-linha-nivel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem .8rem;
+    align-items: center;
+}
+
+.pf-ganho {
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--acento);
+    background: rgba(25,201,138,.12);
+    border-radius: 999px;
+    padding: .1rem .55rem;
+}
+
+.pf-ajuda {
+    position: absolute;
+    top: .7rem;
+    right: .7rem;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.2);
+    background: transparent;
+    color: var(--suave);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+    .pf-ajuda:hover {
+        color: var(--texto);
+        border-color: var(--acento);
+    }
+
+.pf-numeros {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.pf-proxima {
+    border: 1px solid rgba(25,201,138,.45);
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+}
+
+    .pf-proxima p {
+        margin: 0;
+        font-size: .85rem;
+    }
+
+.pf-proxima-rotulo {
+    font-size: .72rem;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--acento);
+    font-weight: 700;
+}
+
+.pf-proxima-linha {
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    align-items: baseline;
+}
+
+/* gráfico da torcida */
+.pf-grafico {
+    width: 100%;
+    height: 110px;
+    display: block;
+    overflow: visible;
+}
+
+    .pf-grafico polyline {
+        fill: none;
+        stroke: var(--acento);
+        stroke-width: 2;
+        vector-effect: non-scaling-stroke;
+        stroke-linejoin: round;
+    }
+
+    .pf-grafico circle {
+        fill: var(--cartao);
+        stroke: var(--acento);
+        stroke-width: 1.5;
+        vector-effect: non-scaling-stroke;
+    }
+
+.pf-grafico-eixo {
+    display: flex;
+    justify-content: space-between;
+    font-size: .75rem;
+    color: var(--suave);
+    margin-top: .2rem;
+}
+
+.pf-rodadas {
+    margin-top: .6rem;
+}
+
+    .pf-rodadas summary {
+        cursor: pointer;
+        color: var(--acento);
+        font-size: .9rem;
+    }
+
+/* trilha de recompensas: as seções ficam em ordem de nível (style="order") com a linha à esquerda */
+.pf-titulo {
+    margin: 0;
+}
+
+.pf-sub {
+    margin: -.4rem 0 0;
+    font-size: .85rem;
+}
+
+.trilha {
+    display: flex;
+    flex-direction: column;
+    gap: .6rem;
+    position: relative;
+    padding-left: 1.6rem;
+}
+
+    .trilha::before {
+        content: "";
+        position: absolute;
+        left: .55rem;
+        top: .8rem;
+        bottom: .8rem;
+        width: 2px;
+        background: rgba(255,255,255,.12);
+    }
+
+.trilha-passo {
+    position: relative;
+}
+
+    .trilha-passo::before {
+        content: "";
+        position: absolute;
+        left: -1.45rem;
+        top: 1.4rem;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--fundo);
+        border: 2px solid rgba(255,255,255,.25);
+    }
+
+    .trilha-passo.liberada::before {
+        background: var(--acento);
+        border-color: var(--acento);
+    }
+
+    .trilha-passo.proxima {
+        opacity: 1;
+        border: 1px solid rgba(25,201,138,.45);
+    }
+
+        .trilha-passo.proxima::before {
+            border-color: var(--acento);
+            box-shadow: 0 0 0 4px rgba(25,201,138,.2);
+        }
+
+/* conquistas: medalhas */
+.medalhas {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: .6rem;
+}
+
+.medalha {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: .2rem;
+    padding: .7rem .5rem;
+    border-radius: 12px;
+    background: rgba(255,255,255,.03);
+    border: 1px solid rgba(255,255,255,.08);
+}
+
+    .medalha small {
+        color: var(--suave);
+        font-size: .74rem;
+        line-height: 1.25;
+    }
+
+.medalha-ico {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(255,255,255,.07);
+    color: var(--suave);
+    filter: grayscale(1);
+}
+
+.medalha.ganha .medalha-ico {
+    background: radial-gradient(circle at 35% 30%, #ffe48a, var(--amarelo) 55%, #a87b00);
+    color: #3b2a00;
+    filter: none;
+    box-shadow: 0 0 0 3px rgba(245,197,24,.2);
+}
+
+.medalha.ganha {
+    border-color: rgba(245,197,24,.35);
+}
+
+.medalha-ok {
+    font-size: .75rem;
+    color: var(--amarelo);
+    font-weight: 700;
+}
+
+.medalha-barra {
+    width: 80%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.1);
+    overflow: hidden;
+    margin-top: .2rem;
+}
+
+    .medalha-barra span {
+        display: block;
+        height: 100%;
+        background: var(--suave);
+    }
+
+.medalha-falta {
+    font-size: .72rem;
+    color: var(--suave);
+}
+
+/* editar */
+.pf-editar {
+    display: flex;
+    flex-direction: column;
+    gap: .2rem;
+}
+
+    .pf-editar h3 {
+        margin: 0 0 .3rem;
+    }
+
+    .pf-editar a {
+        display: flex;
+        align-items: center;
+        gap: .7rem;
+        padding: .55rem .2rem;
+        color: var(--texto);
+        text-decoration: none;
+        border-top: 1px solid rgba(255,255,255,.06);
+    }
+
+        .pf-editar a span {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+
+        .pf-editar a small {
+            color: var(--suave);
+        }
+
+        .pf-editar a em {
+            font-style: normal;
+            color: var(--suave);
+        }
+
+        .pf-editar a:hover strong {
+            color: var(--acento);
+        }
+
+/* janela das regras */
+.pt-janela {
+    max-width: 32rem;
+    width: 100%;
+    padding: 1rem 1.1rem;
+    gap: .6rem;
+}
+
+.pf-regras {
+    margin: 0;
+    padding-left: 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+    font-size: .9rem;
+}
+
+@media (max-width: 560px) {
+    .pf-clube-topo {
+        padding-top: 2.2rem;
+    }
+
+    .pf-quem h1 {
+        font-size: 1.3rem;
+    }
+}
+
+@media (min-width: 900px) {
+    .pf-clube {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        gap: 1.2rem;
+        align-items: start;
+    }
+}
+
+/* A tela antiga do clube travava a altura no computador (ranking.css e torcida.css); o perfil rola inteiro */
+@media (min-width: 900px) {
+    .pagina.clube.perfil {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+        max-width: 1100px;
+        padding-bottom: 2rem;
+    }
+
+    .conteudo:has(.pagina.clube.perfil) {
+        padding-bottom: 1rem;
+    }
+}
+
+/* Celular: uma coluna só, com a trilha logo depois da próxima recompensa */
+@media (max-width: 899px) {
+    .pf-col {
+        display: contents;
+    }
+
+    .pf-clube-topo { order: 1; }
+    .pf-numeros { order: 2; }
+    .pf-proxima { order: 3; }
+    .pf-trilha-bloco { order: 4; }
+    .pf-grafico-bloco { order: 5; }
+    .pf-conquistas { order: 6; }
+    .pf-editar { order: 7; }
+
+    .medalhas {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.trilha > .cartao {
+    margin: 0;
+}
+
+/* ===== aba Eu: a carta de jogador (Componentes/CartaDoJogador) e a ficha ===== */
+.pf-topo-oculto {
+    display: none !important;
+}
+
+.pf-eu {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.pf-eu-carta {
+    display: grid;
+    gap: .5rem;
+}
+
+.pf-eu-nota {
+    max-width: 19rem;
+    margin: 0 auto;
+    font-size: .8rem;
+    text-align: center;
+}
+
+.pf-eu-ficha {
+    min-width: 0;
+}
+
+@media (min-width: 900px) {
+    .pf-eu {
+        display: grid;
+        grid-template-columns: 19rem minmax(0, 1fr);
+        align-items: start;
+        gap: 1.5rem;
+    }
+
+    .pf-eu-carta {
+        position: sticky;
+        top: 1rem;
+    }
+}

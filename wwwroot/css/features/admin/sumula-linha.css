@@ -1,0 +1,563 @@
+/* =====================================================================
+   Súmula no estilo do Rivvals (migração 0004 guarda os lances um a um)
+   - Placar minimalista: onde o jogo está em cima, escudo em cima do nome, gols grandes no meio.
+   - Um botão por time ("Vermelho +" / "Amarelo +").
+   - Linha do tempo do apito inicial ao fim: linha tracejada no meio, o desenho do lance em cima dela,
+     o tempo/minuto junto da linha e o nome mais para fora. Vermelho à esquerda, Amarelo à direita.
+   Usado também na aba Jogos das Estatísticas (classes sm3-linha, sm3-lance, sm3-ponta...).
+   ===================================================================== */
+.sm3-placar,
+.sm3-linha {
+    --sm3-cor-vermelho: #e5322d;
+    --sm3-cor-amarelo: var(--amarelo);
+    --sm3-linha-cor: rgba(255, 255, 255, .22);
+    --sm3-linha-largura: 2px;
+    --sm3-marco: 36px;
+    --sm3-icone: 28px;
+    --sm3-folga: 4px;
+}
+
+/* ---------- Placar ---------- */
+.sm3-placar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    column-gap: .9rem;
+    row-gap: .5rem;
+    margin: .25rem 0 .9rem;
+    padding: .5rem .75rem 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+    color: var(--texto);
+}
+
+.sm3-situacao {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: center;
+    color: var(--suave);
+    font-size: .72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.sm3-lado {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .3rem;
+    min-width: 0;
+    text-align: center;
+    font-weight: 800;
+}
+
+    .sm3-lado svg {
+        filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .45));
+    }
+
+.sm3-nome {
+    overflow-wrap: break-word;
+}
+
+.sm3-gols {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+}
+
+    .sm3-gols strong {
+        font-size: 2.8rem;
+        font-weight: 900;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+    }
+
+.sm3-x {
+    color: var(--suave);
+    font-size: 1.3rem;
+}
+
+/* ---------- Um botão de lançar por time ---------- */
+.sm3-lancar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+
+.sm3-lancar-time {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    padding: .55rem .8rem;
+    background: var(--fundo);
+    border: 1.5px solid var(--sm3-cor-time, rgba(255, 255, 255, .2));
+    border-radius: 999px;
+    color: var(--texto);
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background .15s;
+}
+
+    .sm3-lancar-time.vermelho {
+        --sm3-cor-time: #e5322d;
+    }
+
+    .sm3-lancar-time.amarelo {
+        --sm3-cor-time: var(--amarelo);
+    }
+
+    .sm3-lancar-time:hover {
+        background: var(--cartao);
+    }
+
+    .sm3-lancar-time span {
+        color: var(--sm3-cor-time);
+        font-size: 1.15rem;
+        line-height: 1;
+    }
+
+/* ---------- Linha do tempo ---------- */
+.sm3-linha {
+    list-style: none;
+    margin: .5rem 0 1rem;
+    padding: 0;
+    display: grid;
+}
+
+/* Apito inicial, Intervalo, Fim de jogo: letra pequena em cima da linha. */
+.sm3-ponta {
+    display: grid;
+    justify-items: center;
+    color: var(--suave);
+    font-size: .7rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+    .sm3-ponta::before,
+    .sm3-ponta::after {
+        content: "";
+        height: .75rem;
+        border-left: var(--sm3-linha-largura) dashed var(--sm3-linha-cor);
+    }
+
+    .sm3-ponta span {
+        padding: .2rem 0;
+    }
+
+    .sm3-ponta:first-child::before,
+    .sm3-ponta:last-child::after {
+        content: none;
+    }
+
+/* Cada lance: lado esquerdo | desenho | lado direito. Os pedaços da linha em cima e embaixo do desenho. */
+.sm3-lance {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr var(--sm3-marco) 1fr;
+    align-items: center;
+    column-gap: .5rem;
+    min-height: 3rem;
+}
+
+    .sm3-lance::before,
+    .sm3-lance::after {
+        content: "";
+        position: absolute;
+        left: calc(50% - var(--sm3-linha-largura) / 2);
+        height: calc(50% - var(--sm3-icone) / 2 - var(--sm3-folga));
+        border-left: var(--sm3-linha-largura) dashed var(--sm3-linha-cor);
+    }
+
+    .sm3-lance::before {
+        top: 0;
+    }
+
+    .sm3-lance::after {
+        bottom: 0;
+    }
+
+.sm3-marco {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    place-items: center;
+}
+
+    .sm3-marco img {
+        width: var(--sm3-icone);
+        height: var(--sm3-icone);
+        object-fit: contain;
+        pointer-events: none;
+        user-select: none;
+    }
+
+/* O tempo e o minuto junto da linha; o nome mais para fora. Na esquerda, tudo virado. */
+.sm3-conteudo {
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-width: 0;
+    padding: .3rem .4rem;
+    color: var(--texto);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: 10px;
+    font: inherit;
+}
+
+button.sm3-conteudo {
+    cursor: pointer;
+}
+
+    button.sm3-conteudo:hover {
+        background: rgba(255, 255, 255, .06);
+    }
+
+.sm3-lance.esquerda .sm3-conteudo {
+    grid-column: 1;
+    flex-direction: row-reverse;
+    text-align: right;
+}
+
+.sm3-lance.direita .sm3-conteudo {
+    grid-column: 3;
+}
+
+/* "1T" em cima do minuto ("41'") em negrito. */
+.sm3-quando {
+    flex-shrink: 0;
+    display: grid;
+    justify-items: center;
+    font-size: .7rem;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--suave);
+}
+
+    .sm3-quando strong {
+        font-size: .85rem;
+        color: var(--texto);
+    }
+
+.sm3-dados {
+    min-width: 0;
+    display: grid;
+}
+
+.sm3-lance.esquerda .sm3-dados {
+    justify-items: end;
+}
+
+.sm3-atleta {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+/* Gol: o nome na cor do lance. */
+.sm3-lance.sm2-tl-gol .sm3-atleta {
+    color: var(--menta);
+}
+
+/* A assistência (ou o placar do gol), em cinza embaixo do nome. */
+.sm3-segundo {
+    color: var(--suave);
+    font-size: .74rem;
+}
+
+.sm3-so-leitor {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.sm3-vazio {
+    margin: 1rem 0;
+    text-align: center;
+    color: var(--suave);
+    font-size: .88rem;
+}
+
+/* ---------- Minuto (popup do lance) ---------- */
+.sm3-minuto {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: .25rem 0 .5rem;
+}
+
+    .sm3-minuto input {
+        width: 5.5rem;
+        padding: .45rem .6rem;
+        background: var(--fundo);
+        color: var(--texto);
+        border: 1px solid rgba(255, 255, 255, .18);
+        border-radius: 10px;
+        font: inherit;
+        font-weight: 700;
+        text-align: center;
+    }
+
+    .sm3-minuto small {
+        font-weight: 400;
+        opacity: .75;
+    }
+
+/* ---------- Menu do lance (corrigir / desfazer) ---------- */
+.sm3-menu {
+    max-width: 26rem;
+}
+
+.sm3-resumo {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin: .25rem 0 .75rem;
+}
+
+    .sm3-resumo img {
+        width: 30px;
+        height: 30px;
+        object-fit: contain;
+    }
+
+.sm3-perigo {
+    padding: .55rem 1rem;
+    background: #b3261e;
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+    .sm3-perigo:hover {
+        filter: brightness(1.1);
+    }
+
+@media (min-width: 900px) {
+    .sm3-gols strong {
+        font-size: 3.4rem;
+    }
+
+    .sm3-nome {
+        font-size: 1.15rem;
+    }
+}
+
+/* =====================================================================
+   Cronômetro (migração 0005, vindo do Rivvals): relógio grande contando para baixo, barra do tempo,
+   Pausar/Continuar, +1 min e Encerrar. Componentes/CronometroDaSumula.razor.
+   ===================================================================== */
+.crono {
+    display: grid;
+    justify-items: center;
+    gap: .5rem;
+    margin: .25rem 0 .75rem;
+}
+
+.crono-titulo {
+    margin: 0;
+    color: var(--suave);
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+/* tabular-nums: os números não "dançam" ao mudar */
+.crono-relogio {
+    margin: 0;
+    font-size: 3.4rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--texto);
+}
+
+.crono.pausado .crono-relogio {
+    color: var(--suave);
+}
+
+.crono.esgotado .crono-relogio,
+.crono-fim {
+    color: #ff5a52;
+}
+
+.crono-fim {
+    margin: 0;
+    font-weight: 800;
+}
+
+.crono-barra {
+    width: min(18rem, 80%);
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .12);
+    overflow: hidden;
+}
+
+    .crono-barra span {
+        display: block;
+        height: 100%;
+        background: var(--acento);
+        transition: width .25s linear;
+    }
+
+.crono.esgotado .crono-barra span {
+    background: #ff5a52;
+}
+
+.crono-botoes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .5rem;
+    margin-top: .25rem;
+}
+
+.crono-botao {
+    padding: .5rem 1rem;
+    border: 1px solid rgba(255, 255, 255, .18);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .05);
+    color: var(--texto);
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+    .crono-botao:disabled,
+    .crono-link:disabled,
+    .sm3-comecar:disabled {
+        opacity: .5;
+        cursor: not-allowed;
+    }
+
+    .crono-botao.continuar {
+        border-color: var(--acento);
+        color: var(--acento);
+    }
+
+    .crono-botao.encerrar {
+        border-color: #ff5a52;
+        color: #ff5a52;
+    }
+
+        /* O tempo acabou: o Encerrar chama a atenção */
+        .crono-botao.encerrar.chamando {
+            background: #d93a33;
+            color: #fff;
+            animation: crono-chamando 1s ease-in-out infinite alternate;
+        }
+
+@keyframes crono-chamando {
+    to {
+        opacity: .55;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .crono-botao.encerrar.chamando {
+        animation: none;
+    }
+}
+
+.crono-link {
+    background: none;
+    border: none;
+    padding: .25rem;
+    color: var(--amarelo);
+    font: inherit;
+    font-size: .85rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+    .crono-link.perigo {
+        color: #ff5a52;
+        font-weight: 600;
+    }
+
+/* Encerrado: uma linha só */
+.crono-encerrado {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .75rem;
+    margin: 0 0 .5rem;
+    color: var(--suave);
+    font-size: .85rem;
+}
+
+    .crono-encerrado strong {
+        color: var(--texto);
+    }
+
+/* "Ligar o cronômetro" (discreto, só o contorno) / "Começar o 2º tempo" (cheio) */
+.sm3-comecar {
+    display: block;
+    width: 100%;
+    margin: 0 0 .75rem;
+    padding: .7rem;
+    border: 1.5px solid var(--acento);
+    border-radius: 999px;
+    background: var(--acento);
+    color: #04140d;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+    .sm3-comecar.discreto {
+        background: none;
+        color: var(--acento);
+    }
+
+/* Janela de começar: o tempo com − e + */
+.crono-ajuste {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    margin: .5rem 0 .75rem;
+}
+
+.crono-ajustar {
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid rgba(255, 255, 255, .18);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .06);
+    color: var(--texto);
+    font: inherit;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+    .crono-ajustar:disabled {
+        opacity: .4;
+        cursor: not-allowed;
+    }
+
+.crono-valor {
+    min-width: 5ch;
+    text-align: center;
+    font-size: 1.5rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+}
+
+.crono-dica {
+    font-size: .8rem;
+    margin: 0 0 .5rem;
+}

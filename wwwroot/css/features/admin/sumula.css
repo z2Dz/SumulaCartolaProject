@@ -1484,3 +1484,8 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* vermelho claro: passe errado (migração 0010) */
+.sm2-acao.passe-errado {
+    --acao-rgb: 248, 113, 113;
+}

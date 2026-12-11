@@ -1,8 +1,20 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Supabase.Postgrest.Attributes;
 using Supabase.Postgrest.Models;
 
 namespace SumulaCartolaProject.Models;
+
+/// <summary>Vitórias, empates e derrotas na temporada: jogos do papel + jogos do app (migração 0009).</summary>
+public class ResultadoTemporada
+{
+    [JsonProperty("atleta_id")] public Guid AtletaId { get; set; }
+    [JsonProperty("jogos")] public int Jogos { get; set; }
+    [JsonProperty("vitorias")] public int Vitorias { get; set; }
+    [JsonProperty("empates")] public int Empates { get; set; }
+    [JsonProperty("derrotas")] public int Derrotas { get; set; }
+
+    public int Aproveitamento => Jogos == 0 ? 0 : (int)Math.Round((Vitorias * 3 + Empates) * 100.0 / (Jogos * 3));
+}
 
 public class ResumoTemporada
 {
