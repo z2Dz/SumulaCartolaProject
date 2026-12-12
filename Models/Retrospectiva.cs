@@ -63,7 +63,13 @@ public sealed record LinhaRetro(
 /// <param name="Chamada">A linha verde embaixo do título ("Prêmios · ataque").</param>
 /// <param name="Titulo">O título grande.</param>
 /// <param name="Observacao">Uma linha pequena no fim ("* só súmulas lance a lance").</param>
-public sealed record ImagemRetro(string Chave, string Nome, string Chamada, string Titulo, List<BlocoRetro> Blocos, string? Observacao = null);
+/// <param name="Campo">Em vez dos blocos: o campo com os jogadores (o desenho da escalação, "Seleção do ano").</param>
+/// <param name="Destaque">Com o Campo: a linha amarela em cima do campo.</param>
+public sealed record ImagemRetro(string Chave, string Nome, string Chamada, string Titulo, List<BlocoRetro> Blocos, string? Observacao = null,
+    CampoNoCartao? Campo = null, string? Destaque = null)
+{
+    public bool TemConteudo => Blocos.Count > 0 || Campo is not null;
+}
 
 public static class CalculoDaRetrospectiva
 {
@@ -82,10 +88,10 @@ public static class CalculoDaRetrospectiva
         var d = new Dados(tela, ano, todas);
         var imagens = new List<ImagemRetro?>
         {
-            Capa(d), Calendario(d), Craque(d, premios, medalhas), Ataque(d), Raca(d), Votacao(d, premios), Sequencias(d),
+            Capa(d), Calendario(d), Craque(d, premios, medalhas), Selecao(d), Ataque(d), Raca(d), Votacao(d, premios), Sequencias(d),
             Duplas(d), Curiosidades(d), Recordes(d), Cartola(d, cartola),
         };
-        return imagens.Where(i => i is not null && i.Blocos.Count > 0).Select(i => i!).ToList();
+        return imagens.Where(i => i is not null && i.TemConteudo).Select(i => i!).ToList();
     }
 
     // ---------------------------------------------------------------
@@ -341,6 +347,86 @@ public static class CalculoDaRetrospectiva
             .ThenBy(x => x.Jogos).ThenBy(x => x.Nome).FirstOrDefault();
         return a is null ? null : (a, a.Lance(LancesSumula.Gol));
     }
+
+    // ---------------------------------------------------------------
+    // A seleção do ano: os 11 de maior nota, cada um na sua posição, no esquema que rende mais.
+    // Para cada esquema do app (Tatica.Todas, menos o 4-2-4), os atletas entram do maior para o menor na
+    // nota, numa vaga livre de uma das posições dele (a principal primeiro). O esquema é escolhido comparando
+    // cada um com a MÉDIA DA POSIÇÃO dele: como o gol pesa muito na nota, atacante tem nota maior que
+    // zagueiro e, somando a nota pura, sempre ganhava o esquema com mais atacantes. Assim, uma vaga a mais
+    // numa posição só vale se o atleta que entra nela é bom PARA AQUELA POSIÇÃO.
+    // Vaga sem ninguém pesa como 5 abaixo da média. Só entra quem jogou o mínimo de jogos.
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Selecao(Dados d)
+    {
+        var candidatos = d.Jogaram.Where(a => a.Jogos >= d.MinJogos && a.Posicoes.Count > 0)
+            .Select(a => (A: a, Nota: NotaDaTemporada.Do(d.Tela, a) ?? 0,
+                Pos: a.Posicoes.Select(Posicao).Where(p => p is not null).Select(p => p!.Value).Distinct().ToList()))
+            .Where(x => x.Pos.Count > 0)
+            .OrderByDescending(x => x.Nota).ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome).ToList();
+        if (candidatos.Count < 6) return null;
+
+        var mediaDaPosicao = new Dictionary<PosicaoCampo, double>();
+        foreach (var p in new[] { PosicaoCampo.Goleiro, PosicaoCampo.Lateral, PosicaoCampo.Zagueiro, PosicaoCampo.Meia, PosicaoCampo.Atacante })
+        {
+            var daqui = candidatos.Where(x => x.Pos.Contains(p)).Select(x => x.Nota).ToList();
+            mediaDaPosicao[p] = daqui.Count > 0 ? daqui.Average() : 0;
+        }
+
+        (Tatica T, Dictionary<PosicaoCampo, List<(AtletaEstatistica A, double Nota)>> Vagas, double Soma)? melhor = null;
+        foreach (var t in Tatica.Todas.Where(t => t.Nome != "4-2-4"))
+        {
+            var vagas = new Dictionary<PosicaoCampo, List<(AtletaEstatistica A, double Nota)>>();
+            foreach (var p in new[] { PosicaoCampo.Goleiro, PosicaoCampo.Lateral, PosicaoCampo.Zagueiro, PosicaoCampo.Meia, PosicaoCampo.Atacante })
+                vagas[p] = new();
+            foreach (var x in candidatos)
+                foreach (var p in x.Pos)
+                    if (vagas[p].Count < t.Qtd(p)) { vagas[p].Add((x.A, x.Nota)); break; }
+            var soma = vagas.Sum(kv => kv.Value.Sum(v => v.Nota - mediaDaPosicao[kv.Key]) - 5 * (t.Qtd(kv.Key) - kv.Value.Count));
+            if (melhor is null || soma > melhor.Value.Soma + 1e-9) melhor = (t, vagas, soma);
+        }
+        var (tat, escolhidos, total) = melhor!.Value;
+        var onze = escolhidos.Values.SelectMany(l => l).ToList();
+        if (onze.Count == 0) return null;
+
+        VagaNoCartao Vaga(PosicaoCampo p, int i)
+        {
+            var l = escolhidos[p];
+            if (i >= l.Count) return CartaoCompartilhado.VagaVazia(p.Sigla());
+            var (a, nota) = l[i];
+            return CartaoCompartilhado.Vaga(a.Nome, a.FotoUrl, p.Sigla(), N(nota, "0.0"), "positivo", null, false);
+        }
+        // As faixas de cima (o ataque) para baixo (o goleiro), como na escalação do Escalar
+        var faixas = new List<List<VagaNoCartao>> { Enumerable.Range(0, tat.Atacantes).Select(i => Vaga(PosicaoCampo.Atacante, i)).ToList() };
+        var m = 0;
+        foreach (var qtd in tat.LinhasMeio) { faixas.Add(Enumerable.Range(m, qtd).Select(i => Vaga(PosicaoCampo.Meia, i)).ToList()); m += qtd; }
+        var defesa = new List<VagaNoCartao>();
+        if (tat.Laterais == 2) defesa.Add(Vaga(PosicaoCampo.Lateral, 0));
+        for (var z = 0; z < tat.Zagueiros; z++) defesa.Add(Vaga(PosicaoCampo.Zagueiro, z));
+        if (tat.Laterais == 2) defesa.Add(Vaga(PosicaoCampo.Lateral, 1));
+        faixas.Add(defesa);
+        faixas.Add([Vaga(PosicaoCampo.Goleiro, 0)]);
+        faixas = faixas.Where(f => f.Count > 0).ToList();
+
+        // Onde fica cada linha (de cima para baixo, 0 a 1): o ataque um pouco abaixo da linha de fundo, a defesa
+        // na frente da área e o goleiro nela; as linhas de meio, espalhadas entre o ataque e a defesa
+        var alturas = new List<double> { 0.14 };
+        var meios = faixas.Count - 3;
+        for (var i = 1; i <= meios; i++) alturas.Add(0.14 + (0.70 - 0.14) * i / (meios + 1));
+        alturas.Add(0.70);
+        alturas.Add(0.91);
+
+        var nome = d.Mes is null ? "Seleção do ano" : "Seleção do mês";
+        return new ImagemRetro("selecao", nome, $"Esquema {tat.Nome}", nome, new(), null,
+            new CampoNoCartao(faixas, null, null, null, alturas),
+            $"Nota média {N(onze.Average(v => v.Nota), "0.0")} · quem jogou {d.MinJogos} jogos ou mais");
+    }
+
+    private static PosicaoCampo? Posicao(string sigla) => PosicoesAtleta.Sigla(sigla) switch
+    {
+        "GOL" => PosicaoCampo.Goleiro, "LAT" => PosicaoCampo.Lateral, "ZAG" => PosicaoCampo.Zagueiro,
+        "MEI" => PosicaoCampo.Meia, "ATA" => PosicaoCampo.Atacante, _ => null,
+    };
 
     private static string? NomeDaPosicao(string sigla) => sigla switch
     {
@@ -700,10 +786,15 @@ public static class CalculoDaRetrospectiva
 
     /// <summary>Qualquer conjunto de imagens: pilula = o texto da pílula do topo; arquivo = o começo do nome do arquivo.</summary>
     public static List<CartaoCompartilhado?> Cartoes(IReadOnlyList<ImagemRetro> imagens, string pilula, string arquivo) =>
-        imagens.Select((im, i) => (CartaoCompartilhado?)new CartaoCompartilhado(
-            CartaoCompartilhado.TipoRetro, im.Titulo, pilula, im.Chamada,
-            $"{pilula} da pelada: {im.Nome.ToLowerInvariant()}.", $"{arquivo}-{i + 1:00}-{im.Chave}.png",
-            Blocos: im.Blocos, Observacao: im.Observacao)).ToList();
+        imagens.Select((im, i) => (CartaoCompartilhado?)(im.Campo is not null
+            // O campo usa o desenho da escalação (tipo "escalacao"); a chamada vai na pílula, com o período
+            ? new CartaoCompartilhado(CartaoCompartilhado.TipoEscalacao, im.Titulo, pilula, im.Chamada,
+                $"{pilula} da pelada: {im.Nome.ToLowerInvariant()}.", $"{arquivo}-{i + 1:00}-{im.Chave}.png",
+                Destaque: im.Destaque, Campo: im.Campo)
+            : new CartaoCompartilhado(
+                CartaoCompartilhado.TipoRetro, im.Titulo, pilula, im.Chamada,
+                $"{pilula} da pelada: {im.Nome.ToLowerInvariant()}.", $"{arquivo}-{i + 1:00}-{im.Chave}.png",
+                Blocos: im.Blocos, Observacao: im.Observacao))).ToList();
 
     // =================================================================
     // O RESUMO DO MÊS: as mesmas imagens da retrospectiva, só com os jogos do mês

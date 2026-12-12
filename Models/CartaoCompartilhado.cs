@@ -138,7 +138,9 @@ public sealed record AtletaNoCartao(VagaNoCartao Foto, List<string> Posicoes, Li
 /// <summary>Um eixo do radar: "ATT", "Ataque" e a nota de 0 a 100 (null = sem nota).</summary>
 public sealed record EixoNoCartao(string Sigla, string Nome, int? Valor);
 
-public sealed record CampoNoCartao(List<List<VagaNoCartao>> Faixas, string? Escudo, string? Cor1, string? Cor2);
+/// <param name="Alturas">Opcional (a seleção da retrospectiva): onde fica cada faixa, de 0 (fundo) a 1 (perto), e as linhas
+/// se curvam como na tela (o ataque com o centro adiantado; meio e defesa com as pontas adiantadas).</param>
+public sealed record CampoNoCartao(List<List<VagaNoCartao>> Faixas, string? Escudo, string? Cor1, string? Cor2, List<double>? Alturas = null);
 
 /// <summary>Uma vaga do campo no cartão. Vazia: só a Sigla ("ZAG").</summary>
 /// <param name="Etiqueta">Em cima da foto: os pontos ou o preço.</param>

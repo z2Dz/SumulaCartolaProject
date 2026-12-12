@@ -1211,9 +1211,9 @@ async function corpoEscalacao(c, k) {
     // As faixas de cima para baixo, igualmente espaçadas NA IMAGEM (no campo
     // deitado, o fundo fica apertado; assim ninguém cobre o nome de ninguém).
     // As pontas sobem um pouco (a meia-lua da tela).
-    const alturas = { 1: [0.5], 2: [0.2, 0.75], 3: [0.1, 0.48, 0.85], 4: [0.07, 0.34, 0.61, 0.87] };
+    const alturas = { 1: [0.5], 2: [0.2, 0.75], 3: [0.1, 0.48, 0.85], 4: [0.07, 0.34, 0.61, 0.87], 5: [0.06, 0.27, 0.48, 0.69, 0.89] };
     const faixas = campo.faixas;
-    const ts = alturas[faixas.length] || faixas.map((_, i) => (i + 0.5) / faixas.length);
+    const ts = campo.alturas || alturas[faixas.length] || faixas.map((_, i) => (i + 0.5) / faixas.length);
     const [, yFundo] = P(0, 0), [, yPerto] = P(0, 1);
     const vDaAltura = t => {
         const alvo = yFundo + t * (yPerto - yFundo);
@@ -1229,8 +1229,10 @@ async function corpoEscalacao(c, k) {
         for (let j = 0; j < vagas.length; j++) {
             const meio = (j + 0.5) / vagas.length;
             const ponta = vagas.length > 2 ? Math.pow((meio - 0.5) * 2, 2) : 0;
+            // Com as alturas da tática: o ataque com as pontas mais atrás, meio e defesa com as pontas adiantadas
+            const curva = !campo.alturas ? 18 : i === 0 ? -34 : i === faixas.length - 1 ? 0 : 30;
             const [cx, cy] = P(0.06 + 0.88 * meio, vs[i]);
-            await vagaNoCampo(c, vagas[j], cx, cy - ponta * 18, raio, campo, (xd - xe) / vagas.length - 8);
+            await vagaNoCampo(c, vagas[j], cx, cy - ponta * curva, raio, campo, (xd - xe) / vagas.length - 8);
         }
     }
 }
