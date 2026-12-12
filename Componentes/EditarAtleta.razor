@@ -59,10 +59,10 @@
             {
                 <div class="cartola-status adm-topo-gap">
                     <div class="cartola-status-info">
-                        <strong>Ativo para o Cartola</strong>
+                        <strong>Ativo para o Rivvals</strong>
                         <small>@(ativo ? "Aparece no mercado para os usuários escalarem." : "Não aparece no mercado para os usuários escalarem.")</small>
                     </div>
-                    <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Cartola">
+                    <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Rivvals">
                         <button type="button" role="radio" aria-checked="@ativo" class="@(ativo ? "sel" : "")" @onclick="() => ativo = true">Ativo</button>
                         <button type="button" role="radio" aria-checked="@(!ativo)" class="@(!ativo ? "sel" : "")" @onclick="() => ativo = false">Não ativo</button>
                     </div>

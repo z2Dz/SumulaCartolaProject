@@ -1,4 +1,4 @@
-@* O radar do atleta com o "Comparar com": quem vê escolhe outro atleta e a área dele aparece por cima, em amarelo. *@
+﻿@* O radar do atleta com o "Comparar com": quem vê escolhe outro atleta e a área dele aparece por cima, em amarelo. *@
 <div class="radar-com-comparacao">
     <RadarAtributos Eixos="AtributosDoAtleta.Lista" Valores="AtributosDoAtleta.Do(Tela, Atleta)" Nome="@Atleta.Nome"
                     Comparacao="@(Outro is { } o ? AtributosDoAtleta.Do(Tela, o) : null)"
@@ -9,7 +9,7 @@
     {
         <label class="radar-comparar @(Outro is not null ? "comparando" : "")">
             <IconeUi Nome="troca" Tamanho="14" />
-            <select @bind="escolhido" aria-label="Comparar com outro atleta">
+            <select @bind="escolhido" @bind:after="Avisar" aria-label="Comparar com outro atleta">
                 <option value="">Comparar com...</option>
                 @foreach (var a in Outros)
                 {
@@ -24,8 +24,13 @@
     [Parameter, EditorRequired] public TelaEstatisticas Tela { get; set; } = default!;
     [Parameter, EditorRequired] public AtletaEstatistica Atleta { get; set; } = default!;
 
+    /// <summary>Quem foi escolhido no "Comparar com" (null = ninguém). A ficha usa para a barra amarela nos lances.</summary>
+    [Parameter] public EventCallback<AtletaEstatistica?> OnComparar { get; set; }
+
     private string escolhido = "";
     private Guid atletaAnterior;
+
+    private Task Avisar() => OnComparar.InvokeAsync(Outro);
 
     protected override void OnParametersSet()
     {

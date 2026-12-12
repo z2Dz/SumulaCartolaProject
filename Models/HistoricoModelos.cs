@@ -34,3 +34,15 @@ public class AtletaBasico : BaseModel
 }
 
 public record LinhaRanking(int Posicao, long JogadorId, string Nome, bool Ativo, int Gols, int? Extra);
+
+/// <summary>O atleta para as estatísticas (quem só jogou nas súmulas de papel não vem da função estatisticas).</summary>
+[Table("atletas")]
+public class AtletaDaFichaDb : BaseModel
+{
+    [PrimaryKey("id")] public Guid Id { get; set; }
+    [Column("nome")] public string Nome { get; set; } = "";
+    [Column("ativo")] public bool Ativo { get; set; } = true;
+    [Column("foto_url")] public string? FotoUrl { get; set; }
+    [Column("posicoes")] public List<string> Posicoes { get; set; } = new();
+    [Column("usuario_id")] public Guid? UsuarioId { get; set; }
+}

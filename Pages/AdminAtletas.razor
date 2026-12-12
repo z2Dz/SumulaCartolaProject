@@ -2,7 +2,7 @@
 @attribute [Authorize(Roles = "admin")]
 @inject ServicoSumula Servico
 
-<PageTitle>Atletas · Cartola dos Amigos</PageTitle>
+<PageTitle>Atletas · Rivvals by AFC</PageTitle>
 
 <div class="pagina adm adm2 atl fixa">
     <header class="adm2-topo">
@@ -60,7 +60,7 @@
                             }
                         </div>
                         <button type="button" class="atl-ativo @(atl.Ativo ? "on" : "")" disabled="@(ocupado == atl.Id)"
-                                title="Ativo no mercado do Cartola" @onclick="() => AlternarAtivo(atl)">
+                                title="Ativo no mercado do Rivvals" @onclick="() => AlternarAtivo(atl)">
                             @(atl.Ativo ? "Ativo" : "Inativo")
                         </button>
                         <button type="button" class="adm-icone @(ContaDe(atl.Id) is null ? "" : "on")" disabled="@(contas is null)"
@@ -130,7 +130,7 @@
         Ordenar();
         criando = false;
         erro = null;
-        aviso = $"{novo.Nome} cadastrado ({(novo.Ativo ? "ativo" : "inativo")} no Cartola). Ele não entrou em nenhuma chegada.";
+        aviso = $"{novo.Nome} cadastrado ({(novo.Ativo ? "ativo" : "inativo")} no Rivvals). Ele não entrou em nenhuma chegada.";
     }
 
     private void AoEditado(AtletaResumo novo)

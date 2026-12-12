@@ -1,0 +1,61 @@
+@inject ServicoVotacao Votacao
+
+@*
+    O ADMIN escolhe as categorias da votação pós-jogo (migração 0014; no Rivvals, o organizador do grupo).
+    Nasce só com o Craque. A votação usa as ligadas na hora: ligue ANTES de finalizar o jogo.
+*@
+
+<div class="adm2-vidro">
+    <h3 class="adm2-titulo">Votação pós-jogo</h3>
+    <p class="adm-dica">
+        Depois de cada jogo, quem jogou vota em cada categoria ligada, e o mais votado leva o prêmio (aparece no Início e vira medalha no perfil).
+        Ligue <strong>antes de finalizar o jogo</strong>: a votação fecha 10 minutos depois de finalizar.
+    </p>
+    @if (ligadas is null)
+    {
+        <p class="suave">Carregando…</p>
+    }
+    else
+    {
+        <div class="vt-config">
+            @foreach (var c in CategoriasDeVoto.Todas)
+            {
+                var chave = c.Chave;
+                <label>
+                    <CartaoDeVoto Chave="@chave" Tamanho="TamanhoCartaoDeVoto.Pequeno" />
+                    <span><strong>@c.Nome</strong><small>@c.Pergunta@(c.Zoeira ? " · zoeira" : "")</small></span>
+                    <input type="checkbox" checked="@ligadas.Contains(chave)" disabled="@salvando"
+                           @onchange="e => Trocar(chave, e.Value is true)" />
+                </label>
+            }
+        </div>
+        @if (mensagem is not null)
+        {
+            <p class="@(deuCerto ? "adm-dica" : "erro")" role="status">@mensagem</p>
+        }
+        <button type="button" class="adm2-btn" disabled="@salvando" @onclick="Salvar">@(salvando ? "Salvando…" : "Salvar votações")</button>
+    }
+</div>
+
+@code {
+    private HashSet<string>? ligadas;
+    private bool salvando, deuCerto;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync() => ligadas = await Votacao.CategoriasLigadasAsync();
+
+    private void Trocar(string chave, bool ligar)
+    {
+        mensagem = null;
+        if (ligar) ligadas!.Add(chave); else ligadas!.Remove(chave);
+    }
+
+    private async Task Salvar()
+    {
+        salvando = true;
+        var problema = await Votacao.SalvarCategoriasAsync(ligadas!);
+        salvando = false;
+        deuCerto = problema is null;
+        mensagem = problema ?? (ligadas!.Count == 0 ? "Salvo. Nenhuma votação ligada." : "Salvo. A próxima votação já usa estas categorias.");
+    }
+}

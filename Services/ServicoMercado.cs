@@ -37,7 +37,33 @@ public class ErroMercadoException(string mensagem) : Exception(mensagem);
 /// </summary>
 public class ServicoMercado(Supabase.Client supabase)
 {
+    // ----- O que muda pouco fica guardado uns minutos (11/12/2026) -----
+    // Com todo mundo abrindo o app junto (fim do jogo), cada tela pedia de novo o elenco e a última rodada.
+    // Agora o pedido fica guardado por Validade: trocar de tela não pede de novo, e dois pedidos ao mesmo
+    // tempo viram um só (guarda a Task). Erro não fica guardado. O admin esquece tudo ao finalizar/reabrir.
+    private static readonly TimeSpan Validade = TimeSpan.FromMinutes(2);
+    private (DateTime Em, Task<List<AtletaEscalavel>> Pedido)? elencoGuardado;
+    private (DateTime Em, Task<PontuacaoDaRodada?> Pedido)? rodadaGuardada;
+
+    /// <summary>Esquece o elenco e a última rodada guardados (o próximo pedido vai ao banco).</summary>
+    public void EsquecerGuardados()
+    {
+        elencoGuardado = null;
+        rodadaGuardada = null;
+    }
+
+    private static bool Vencido<T>((DateTime Em, Task<T> Pedido)? g) =>
+        g is not { } x || DateTime.UtcNow - x.Em > Validade || x.Pedido.IsFaulted || x.Pedido.IsCanceled;
+
+    /// <summary>Os atletas ativos com valor, média e última pontuação (guardado por uns minutos). A lista é uma cópia.</summary>
     public async Task<List<AtletaEscalavel>> ObterElencoAsync()
+    {
+        if (Vencido(elencoGuardado)) elencoGuardado = (DateTime.UtcNow, CarregarElencoAsync());
+        try { return new List<AtletaEscalavel>(await elencoGuardado!.Value.Pedido); }
+        catch { elencoGuardado = null; throw; }
+    }
+
+    private async Task<List<AtletaEscalavel>> CarregarElencoAsync()
     {
         JArray linhas;
         try
@@ -71,6 +97,10 @@ public class ServicoMercado(Supabase.Client supabase)
             // pontos na rodada atual (null = não jogou ou rodada ainda sem súmula finalizada); vem pronto do banco
             decimal? ultima = t["pontos_rodada"] is { Type: not JTokenType.Null } pr ? (decimal)pr : null;
             decimal? valorAntes = null;
+            // a partida de cada pontuação (migração 0011): o quanto o preço mudou em cada uma, para o patrimônio
+            var partidas = t["partidas"] as JArray;
+            var variacoes = new Dictionary<string, decimal>();
+            var i = 0;
 
             foreach (var item in t["historico"] as JArray ?? new JArray())
             {
@@ -80,6 +110,9 @@ public class ServicoMercado(Supabase.Client supabase)
                 valor = r.NovoValor;
                 media = r.NovaMedia;
                 jogos = r.NovosJogos;
+                if (partidas is not null && i < partidas.Count && (string?)partidas[i] is { } partida)
+                    variacoes[partida] = variacoes.GetValueOrDefault(partida) + r.Variacao;
+                i++;
             }
 
             elenco.Add(new AtletaEscalavel(
@@ -91,7 +124,8 @@ public class ServicoMercado(Supabase.Client supabase)
                 UltimaPontuacao: ultima,
                 Jogos: jogos,
                 FotoUrl: t["foto_url"] is null || t["foto_url"]!.Type == JTokenType.Null ? null : (string?)t["foto_url"],
-                ValorAntesUltimo: valorAntes));
+                ValorAntesUltimo: valorAntes,
+                VariacaoPorPartida: variacoes));
         }
         await AplicarPontosDosTecnicosAsync(elenco);
         return elenco;
@@ -279,6 +313,13 @@ public class ServicoMercado(Supabase.Client supabase)
     /// <summary>Todos os atletas que jogaram a última partida finalizada, do que mais pontuou ao que menos pontuou. Null se não há partida finalizada.</summary>
     public async Task<PontuacaoDaRodada?> ObterRodadaAsync()
     {
+        if (Vencido(rodadaGuardada)) rodadaGuardada = (DateTime.UtcNow, CarregarRodadaAsync());
+        try { return await rodadaGuardada!.Value.Pedido; }
+        catch { rodadaGuardada = null; throw; }
+    }
+
+    private async Task<PontuacaoDaRodada?> CarregarRodadaAsync()
+    {
         JToken token;
         try
         {
@@ -334,8 +375,8 @@ public class ServicoMercado(Supabase.Client supabase)
         var l = LerContadores(a);
         var todos = new (string Rotulo, int Qtd)[]
         {
-            ("Gols", l.Gols), ("Assist.", l.Assistencias), ("Desarmes", l.Desarmes), ("Defesas", l.Defesas),
-            ("Chutes", l.ChutesGol), ("Passes", l.PassesCertos), ("Passes errados", l.PassesErrados), ("Faltas", l.FaltasCometidas),
+            ("Gols", l.Gols), ("Assist.", l.Assistencias), ("Chutes", l.ChutesGol), ("Passes", l.PassesCertos),
+            ("Desarmes", l.Desarmes), ("Defesas", l.Defesas), ("Passes errados", l.PassesErrados), ("Faltas", l.FaltasCometidas),
             ("Pên. com.", l.PenaltisCometidos), ("Pên. perd.", l.PenaltisPerdidos), ("G. contra", l.GolsContra),
             ("Amarelos", l.Amarelos), ("Azuis", l.Azuis), ("Vermelhos", l.Vermelhos)
         };
@@ -433,6 +474,21 @@ public class ServicoMercado(Supabase.Client supabase)
     }
 
     /// <summary>A próxima partida que ainda não acabou (faixa da rodada no Início). Null se não há ou se der erro.</summary>
+    /// <summary>
+    /// Os atletas com a presença confirmada (chegada marcada pelo admin) na próxima partida, para o Escalar.
+    /// Null = não deu para saber (sem a migração 0012 ou sem rede): o Escalar esconde o símbolo e o filtro.
+    /// </summary>
+    public async Task<HashSet<string>?> PresentesNaProximaAsync()
+    {
+        try
+        {
+            var resp = await supabase.Rpc("presenca_proxima_partida", new Dictionary<string, object>());
+            var lista = JToken.Parse(string.IsNullOrWhiteSpace(resp?.Content) ? "[]" : resp!.Content!) as JArray ?? new JArray();
+            return lista.Select(x => (string?)x).OfType<string>().ToHashSet();
+        }
+        catch (Exception) { return null; }
+    }
+
     public async Task<PartidaProxima?> ProximaPartidaAsync()
     {
         // A próxima partida que ainda não acabou (agendada ou em andamento), para a faixa da rodada no Início.

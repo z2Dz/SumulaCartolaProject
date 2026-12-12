@@ -1,0 +1,30 @@
+@*
+    O CARTÃO DE UMA VOTAÇÃO PÓS-JOGO (trazido do Rivvals): o "cartão do juiz" com uma cor por prêmio e o brilho de
+    carta rara. O desenho do meio é uma MÁSCARA: wwwroot/img/votacao/<chave>.webp é só a silhueta e o CSS pinta.
+    As cores ficam em css/components/medalhas.css (.cv-<chave>). É enfeite: o nome vai sempre escrito ao lado.
+*@
+
+<span class="cartao-voto cv-@Chave.Replace('_', '-') cv-@Tamanho.ToString().ToLowerInvariant() @(Apagado ? "cv-apagado" : "")"
+      aria-hidden="true">
+    @if (ComDesenho.Contains(Chave))
+    {
+        <span class="cv-desenho" style="@Mascara"></span>
+    }
+    else
+    {
+        <span class="cv-emoji">@(CategoriasDeVoto.Achar(Chave)?.Icone)</span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Chave { get; set; } = "";
+    [Parameter] public TamanhoCartaoDeVoto Tamanho { get; set; } = TamanhoCartaoDeVoto.Medio;
+    /// <summary>Cinza e meio transparente (categoria ainda não votada).</summary>
+    [Parameter] public bool Apagado { get; set; }
+
+    // A máscara vai no style da própria tag: um url() dentro do CSS seria lido a partir da pasta do CSS.
+    private string Mascara => $"-webkit-mask-image: url('img/votacao/{Chave}.webp'); mask-image: url('img/votacao/{Chave}.webp');";
+
+    private static readonly HashSet<string> ComDesenho =
+        ["craque", "garcom", "bola_murcha", "fominha", "reclamao", "mascarado", "cone", "pipoqueiro"];
+}

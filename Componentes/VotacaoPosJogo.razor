@@ -1,0 +1,207 @@
+@inject ServicoVotacao Votacao
+
+@*
+    A VOTAÇÃO PÓS-JOGO no Início (trazida do Rivvals, migração 0014).
+      ABERTA: os selos de cada categoria (acendem quando eu voto) e o botão Votar / Continuar / Ver votos para quem
+      jogou. A folha de votar mostra uma categoria por vez; tocar vota e já passa para a próxima sem voto; tocar de
+      novo no escolhido desfaz.
+      FECHADA: os PRÊMIOS DA GALERA (o mais votado de cada categoria; empate = todos), por mais 3 dias.
+    Sem votação (ou sem a 0014 no banco): não mostra nada.
+*@
+
+@if (votacao is { } v)
+{
+    <article class="cartao vt-cartao" aria-label="Votação pós-jogo">
+        @if (v.Aberta)
+        {
+            var votei = Votei(v);
+            <div class="vt-topo">
+                <span class="vt-trofeu" aria-hidden="true">🏆</span>
+                <div class="vt-textos">
+                    <span class="vt-rotulo">Votação pós-jogo · @v.DataHora.ToString("dd/MM")</span>
+                    <strong>@(v.PossoVotar ? (votei == 0 ? "Vote nos destaques do jogo" : votei == v.Categorias.Count ? "Você já votou" : "Termine de votar") : "A galera está votando")</strong>
+                    <span class="vt-relogio">⏱ @QuandoFecha(v)</span>
+                </div>
+            </div>
+            <div class="vt-selos">
+                @foreach (var c in v.Categorias)
+                {
+                    <span title="@c.Categoria.Nome" aria-label="@($"{c.Categoria.Nome}{(c.MeuVoto is not null ? ": votada" : "")}")">
+                        <CartaoDeVoto Chave="@c.Categoria.Chave" Tamanho="TamanhoCartaoDeVoto.Pequeno" Apagado="@(v.PossoVotar && c.MeuVoto is null)" />
+                    </span>
+                }
+            </div>
+            @if (v.PossoVotar)
+            {
+                <div class="vt-pe">
+                    <div class="vt-conta">
+                        <span class="suave">@(votei == v.Categorias.Count ? "Você votou em todas" : $"Você votou em {votei} de {v.Categorias.Count}")</span>
+                        <span class="vt-progresso" aria-hidden="true"><span style="width: @(Porcento(v))%"></span></span>
+                    </div>
+                    <button type="button" class="@(votei == 0 ? "botao" : "botao-sec")" @onclick="() => Abrir(v)">
+                        @(votei == 0 ? "Votar" : votei == v.Categorias.Count ? "Ver votos" : "Continuar")
+                    </button>
+                </div>
+            }
+            else
+            {
+                <p class="suave">@Votantes(v.Votantes) até agora. @(v.Jogou ? "" : "Só quem jogou vota.")</p>
+            }
+        }
+        else
+        {
+            <div class="vt-topo">
+                <span class="vt-trofeu" aria-hidden="true">🏆</span>
+                <div class="vt-textos">
+                    <span class="vt-rotulo">Prêmios da galera · @v.DataHora.ToString("dd/MM")</span>
+                    <strong>O resultado da votação</strong>
+                </div>
+            </div>
+            <div class="vt-premios">
+                @foreach (var c in v.Categorias.Where(c => c.Vencedores.Count > 0))
+                {
+                    var principal = c.Categoria.Chave == CategoriasDeVoto.Craque;
+                    <div class="vt-premio @(principal ? "principal" : "")">
+                        <CartaoDeVoto Chave="@c.Categoria.Chave" Tamanho="@(principal ? TamanhoCartaoDeVoto.Grande : TamanhoCartaoDeVoto.Medio)" />
+                        <small>@c.Categoria.Nome</small>
+                        <strong>@string.Join(", ", c.Vencedores.Select(x => x.Nome))</strong>
+                        <small>@(c.Vencedores.Count > 1 ? "empate · " : "")@Votos(c.Vencedores[0].Votos)</small>
+                    </div>
+                }
+            </div>
+        }
+    </article>
+}
+
+@if (aberta && votacao is { PossoVotar: true } va && Atual(va) is { } atual)
+{
+    <div class="previa-fundo" @onclick="Fechar">
+        <div class="previa pt-janela vt-janela" role="dialog" aria-modal="true" aria-label="Votação pós-jogo" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Votação pós-jogo</h3>
+                <button type="button" class="adm-icone" @onclick="Fechar" aria-label="Fechar">✕</button>
+            </div>
+
+            <div class="vt-cats" role="tablist" aria-label="Categorias">
+                @foreach (var c in va.Categorias)
+                {
+                    var chave = c.Categoria.Chave;
+                    <button type="button" role="tab" aria-selected="@(chave == atual.Categoria.Chave ? "true" : "false")"
+                            class="vt-cat @(chave == atual.Categoria.Chave ? "atual" : "") @(c.MeuVoto is not null ? "votada" : "")"
+                            disabled="@votando" @onclick="() => categoriaAtual = chave">
+                        <CartaoDeVoto Chave="@chave" Tamanho="TamanhoCartaoDeVoto.Mini" /> @c.Categoria.Nome
+                    </button>
+                }
+            </div>
+
+            <div class="vt-cartaz">
+                <CartaoDeVoto Chave="@atual.Categoria.Chave" />
+                <div>
+                    <p class="vt-tipo">@(atual.Categoria.Zoeira ? "Zoeira" : "Elogio") · jogo de @va.DataHora.ToString("dd/MM")</p>
+                    <h4>@atual.Categoria.Nome</h4>
+                    <p class="suave">@atual.Categoria.Pergunta</p>
+                </div>
+            </div>
+
+            @if (erro is not null)
+            {
+                <div class="erro" role="alert">@erro</div>
+            }
+
+            <ul class="vt-candidatos">
+                @foreach (var cand in va.Candidatos)
+                {
+                    var escolhido = cand.AtletaId == atual.MeuVoto;
+                    <li @key="cand.AtletaId">
+                        <button type="button" class="vt-candidato @(escolhido ? "escolhido" : "")" aria-pressed="@(escolhido ? "true" : "false")"
+                                disabled="@votando" @onclick="() => VotarAsync(va, atual, cand.AtletaId)">
+                            <FotoJogador Nome="@cand.Nome" FotoUrl="@cand.FotoUrl" Posicoes="cand.Posicoes" Tamanho="52" />
+                            <span>@cand.Nome</span>
+                            @if (escolhido)
+                            {
+                                <span class="vt-selo"><CartaoDeVoto Chave="@atual.Categoria.Chave" Tamanho="TamanhoCartaoDeVoto.Mini" /></span>
+                            }
+                        </button>
+                    </li>
+                }
+            </ul>
+
+            <div class="vt-folha-pe">
+                <div class="vt-conta">
+                    <span class="suave">@Votei(va) de @va.Categorias.Count votadas · @QuandoFecha(va)</span>
+                    <span class="vt-progresso" aria-hidden="true"><span style="width: @(Porcento(va))%"></span></span>
+                </div>
+                <button type="button" class="botao-sec" disabled="@votando" @onclick="() => Pular(va)">@(EhAUltima(va) ? "Fechar" : "Pular ›")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private VotacaoDoJogo? votacao;
+    private bool aberta;
+    private bool votando;
+    private string? categoriaAtual;
+    private string? erro;
+
+    protected override async Task OnInitializedAsync() => votacao = await Votacao.AtualAsync();
+
+    private static int Votei(VotacaoDoJogo v) => v.Categorias.Count(c => c.MeuVoto is not null);
+    private static int Porcento(VotacaoDoJogo v) => v.Categorias.Count == 0 ? 0 : Votei(v) * 100 / v.Categorias.Count;
+
+    private static string Votantes(int n) => n == 0 ? "Ninguém votou" : n == 1 ? "1 pessoa votou" : $"{n} pessoas votaram";
+    private static string Votos(int n) => n == 1 ? "1 voto" : $"{n} votos";
+
+    private static string QuandoFecha(VotacaoDoJogo v) => v.FechaEm is { } f
+        ? $"Fecha às {f:HH:mm}"
+        : "Fecha 10 min depois que o admin finalizar o jogo";
+
+    private CategoriaVotada? Atual(VotacaoDoJogo v) =>
+        v.Categorias.FirstOrDefault(c => c.Categoria.Chave == categoriaAtual) ?? v.Categorias.FirstOrDefault();
+
+    private bool EhAUltima(VotacaoDoJogo v) => Atual(v) is { } a && v.Categorias.IndexOf(a) == v.Categorias.Count - 1;
+
+    private void Abrir(VotacaoDoJogo v)
+    {
+        erro = null;
+        categoriaAtual = (v.Categorias.FirstOrDefault(c => c.MeuVoto is null) ?? v.Categorias[0]).Categoria.Chave;
+        aberta = true;
+    }
+
+    private async Task Fechar()
+    {
+        aberta = false;
+        votacao = await Votacao.AtualAsync();   // pode ter fechado enquanto votava
+    }
+
+    private async Task Pular(VotacaoDoJogo v)
+    {
+        if (EhAUltima(v)) { await Fechar(); return; }
+        var i = Atual(v) is { } a ? v.Categorias.IndexOf(a) : 0;
+        categoriaAtual = v.Categorias[i + 1].Categoria.Chave;
+    }
+
+    private async Task VotarAsync(VotacaoDoJogo v, CategoriaVotada c, Guid atleta)
+    {
+        erro = null;
+        votando = true;
+        // Tocar de novo no escolhido: desfaz
+        Guid? novo = c.MeuVoto == atleta ? null : atleta;
+        var problema = await Votacao.VotarAsync(v.PartidaId, c.Categoria.Chave, novo);
+        votando = false;
+        if (problema is not null)
+        {
+            erro = problema;
+            return;
+        }
+
+        var categorias = v.Categorias.Select(x => x == c ? x with { MeuVoto = novo } : x).ToList();
+        votacao = v with { Categorias = categorias };
+        if (novo is null) return;
+
+        // Passa para a próxima sem voto (depois desta); votou em todas: fica aqui
+        var i = categorias.FindIndex(x => x.Categoria.Chave == c.Categoria.Chave);
+        var proxima = categorias.Skip(i + 1).Concat(categorias.Take(i)).FirstOrDefault(x => x.MeuVoto is null);
+        if (proxima is not null) categoriaAtual = proxima.Categoria.Chave;
+    }
+}

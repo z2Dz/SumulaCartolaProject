@@ -1190,7 +1190,7 @@ function desenharCardJogador(ctx, d, im) {
     ajustar(ctx, ("ÚLTIMA PARTIDA" + (d.data ? "  ·  " + d.data : "")), 170, 14, 700);
     ctx.fillText("ÚLTIMA PARTIDA" + (d.data ? "  ·  " + d.data : ""), W / 2, 720);   // acima da ponta da moldura
 
-    assinatura(ctx, 14, H - 12, 15, true);   // canto inferior esquerdo (fora da moldura, com contorno para ler em qualquer fundo)
+    if (!im.semAssinatura) assinatura(ctx, 14, H - 12, 15, true);   // na imagem de story, o rodapé "Feito no Rivvals" já assina   // canto inferior esquerdo (fora da moldura, com contorno para ler em qualquer fundo)
 }
 
 // Número do topo do card (pontuação ou nota) com contorno dourado + escuro, como a borda da moldura.
@@ -1640,25 +1640,78 @@ export async function gerarTop3Paginas(lista) {
 
 // ----- Card do jogador com as duas versões (pontuação e nota) na mesma prévia -----
 // lista = [dados do gerarCardJogador + rotulo], todos do mesmo atleta: a foto é preparada uma vez e editar vale para os dois.
+// AFC (11/12/2026): o card vai no meio de uma imagem 1080 x 1920 (status do WhatsApp / story do Instagram),
+// com o estádio do app no fundo e o "Feito no Rivvals" embaixo, fora das faixas que o story cobre.
+const STORY_L = 1080, STORY_A = 1920, STORY_SEGURO_TOPO = 200, STORY_SEGURO_FIM = 190;
+
+function carregarImagemSimples(src) {
+    return new Promise(ok => {
+        const img = new Image();
+        img.onload = () => ok(img);
+        img.onerror = () => ok(null);
+        img.src = src;
+    });
+}
+
+function desenharFundoStory(ctx, estadio, logo) {
+    ctx.fillStyle = "#07110D";
+    ctx.fillRect(0, 0, STORY_L, STORY_A);
+    if (estadio) {
+        const e = Math.max(STORY_L / estadio.width, STORY_A / estadio.height);
+        const w = estadio.width * e, h = estadio.height * e;
+        ctx.drawImage(estadio, (STORY_L - w) / 2, (STORY_A - h) / 2, w, h);
+    }
+    const veu = ctx.createLinearGradient(0, 0, 0, STORY_A);
+    veu.addColorStop(0, "rgba(7,17,13,0.45)");
+    veu.addColorStop(0.4, "rgba(7,17,13,0.8)");
+    veu.addColorStop(1, "rgba(7,17,13,0.96)");
+    ctx.fillStyle = veu;
+    ctx.fillRect(0, 0, STORY_L, STORY_A);
+
+    const texto = "Feito no Rivvals · o app da nossa pelada";
+    ctx.font = '500 28px "Barlow", system-ui, sans-serif';
+    const hLogo = 36, wLogo = Math.round(hLogo * 579 / 481);
+    const total = wLogo + 14 + ctx.measureText(texto).width;
+    const x = (STORY_L - total) / 2, y = STORY_A - STORY_SEGURO_FIM - 80;
+    if (logo) {
+        ctx.globalAlpha = 0.75;
+        ctx.drawImage(logo, x, y, wLogo, hLogo);
+        ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = "#8FA39A";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(texto, x + wLogo + 14, y + 28);
+}
+
 export async function gerarCardJogadorPaginas(lista) {
     const base = lista[0];
-    const [escudoImg, foto] = await Promise.all([
+    const [escudoImg, foto, estadio, logo] = await Promise.all([
         carregarEscudo(base.escudo, base.time),
-        prepararFoto(base.foto)
+        prepararFoto(base.foto),
+        carregarImagemSimples("img/fundo-estadio.jpg"),
+        carregarImagemSimples("img/logo-rivvals.svg")
     ]);
     const fotos = [foto];
+    // o card no meio do espaço livre (entre as faixas do story e o rodapé)
+    const livreA = STORY_A - STORY_SEGURO_TOPO - STORY_SEGURO_FIM - 120;
+    const escala = Math.min(CARD_K, livreA / CARD_H, (STORY_L - 80) / CARD_W);
+    const xCard = (STORY_L - CARD_W * escala) / 2;
+    const yCard = STORY_SEGURO_TOPO + (livreA - CARD_H * escala) / 2;
     const paginas = lista.map(dados => {
         const canvas = document.createElement("canvas");
-        canvas.width = CARD_W * CARD_K;
-        canvas.height = CARD_H * CARD_K;
+        canvas.width = STORY_L;
+        canvas.height = STORY_A;
         return {
             canvas,
             redesenhar: () => {
                 const ctx = canvas.getContext("2d");
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-                ctx.scale(CARD_K, CARD_K);
-                desenharCardJogador(ctx, dados, { moldura: null, escudo: escudoImg, foto: fotos[0] });
+                desenharFundoStory(ctx, estadio, logo);
+                ctx.translate(xCard, yCard);
+                ctx.scale(escala, escala);
+                desenharCardJogador(ctx, dados, { moldura: null, escudo: escudoImg, foto: fotos[0], semAssinatura: true });
             },
             fotos,
             nomes: [dados.nome],

@@ -2,12 +2,13 @@
 
 /// <summary>
 /// As notas do radar da ficha do atleta (ATT, TEC, TAC, DEF, CRE, de 0 a 100), no estilo do Rivvals.
-/// Tudo sai dos lances das súmulas finalizadas, sem nada novo no banco.
+/// Tudo sai dos LANCES das súmulas do período (app + papel), sem nada novo no banco.
+/// Presença e vitórias/empates/derrotas NÃO entram: o radar mede só o que ele fez em campo.
 ///
-/// ATT, TEC, DEF e CRE: cada lance vale um peso, soma POR JOGO e compara com uma régua fixa
-/// (o tanto por jogo que vale nota 100). Nota = 100 × raiz(o dele ÷ a régua), no máximo 100.
-/// A raiz "aperta" a escala: quem faz metade da régua fica com 71, não com 50.
-/// TAC: aproveitamento, presença (jogos dele ÷ jogos do período) e disciplina (cartões e faltas tiram).
+/// Cada lance vale um peso e vira MÉDIA POR JOGO, contando só os jogos em que esse lance podia ser marcado
+/// (gols, assistências e cartões: todas as súmulas; passes, desarmes, defesas...: só as lance a lance do app).
+/// A soma compara com uma régua fixa (o tanto por jogo que vale nota 100). Nota = 100 × raiz(o dele ÷ a régua),
+/// no máximo 100. A raiz "aperta" a escala: quem faz metade da régua fica com 71, não com 50.
 /// Atributo que ninguém tem lance (ex.: ninguém marcou defesas) fica sem nota ("–").
 /// </summary>
 public static class AtributosDoAtleta
@@ -44,10 +45,12 @@ public static class AtributosDoAtleta
         [LancesSumula.Assistencia] = 3, [LancesSumula.PasseCerto] = 0.5,
     };
 
-    // O quanto cada cartão (ou falta) por jogo tira do Tático, em pontos de 0 a 100.
-    private static readonly Dictionary<string, double> CartoesNoTatico = new()
+    // Tático: jogo coletivo (passe certo, desarme) menos o que atrapalha o time (passe errado, falta, cartão).
+    private static readonly Dictionary<string, double> PesosTatico = new()
     {
-        [LancesSumula.Amarelo] = 10, [LancesSumula.Azul] = 15, [LancesSumula.Vermelho] = 25, [LancesSumula.FaltaCometida] = 2,
+        [LancesSumula.PasseCerto] = 1, [LancesSumula.Desarme] = 1.5,
+        [LancesSumula.PasseErrado] = -0.5, [LancesSumula.FaltaCometida] = -1,
+        [LancesSumula.Amarelo] = -2, [LancesSumula.Azul] = -3, [LancesSumula.Vermelho] = -5,
     };
 
     /// <summary>O que conta em cada atributo, na ordem da Lista (aparece ao tocar na sigla).</summary>
@@ -55,33 +58,29 @@ public static class AtributosDoAtleta
     [
         "Gols + chutes ao gol, por jogo. Nota 100: 2 gols por jogo.",
         "Gols + assistências + passes certos + chutes ao gol − pênaltis perdidos − gols contra − passes errados, por jogo. Nota 100: 10 lances certos por jogo.",
-        "Vitórias + presença nos jogos − cartões e faltas cometidas.",
+        "Passes certos + desarmes − passes errados − faltas cometidas − cartões, por jogo. Nota 100: 8 por jogo.",
         "Desarmes + defesas − gols contra − pênaltis cometidos, por jogo. Nota 100: 5 desarmes ou defesas por jogo.",
         "Assistências + passes certos, por jogo. Nota 100: 2 assistências por jogo.",
     ];
 
-    // Quanto por jogo, já com os pesos, vale nota 100 (o TAC é à parte).
-    private static readonly double[] Reguas = [6, 10, 0, 10, 6];
+    // Quanto por jogo, já com os pesos, vale nota 100.
+    private static readonly double[] Reguas = [6, 10, 8, 10, 6];
 
-    private static readonly Dictionary<string, double>?[] PesosNaOrdem = [PesosAtaque, PesosTecnico, null, PesosDefesa, PesosCriatividade];
+    private static readonly Dictionary<string, double>[] PesosNaOrdem = [PesosAtaque, PesosTecnico, PesosTatico, PesosDefesa, PesosCriatividade];
 
     /// <summary>As notas do atleta (na ordem da Lista). null = ninguém tem lance desse atributo.</summary>
     public static int?[] Do(TelaEstatisticas tela, AtletaEstatistica a)
     {
-        var jogosDoPeriodo = Math.Max(tela.Jogos.Count, 1);
         var notas = new int?[Lista.Count];
         for (var i = 0; i < notas.Length; i++)
         {
             var pesos = PesosNaOrdem[i];
-            if (pesos is null)
-            {
-                notas[i] = Tatico(a, jogosDoPeriodo);
-                continue;
-            }
-            var existe = tela.Atletas.Any(x => pesos.Keys.Any(k => x.Lance(k) > 0));
-            if (!existe) { notas[i] = null; continue; }
+            // Só os lances bons decidem se o atributo existe (cartão sozinho não dá nota de Tático)
+            var existe = tela.Atletas.Any(x => pesos.Any(k => k.Value > 0 && x.Lance(k.Key) > 0));
+            // ...e ele precisa ter jogo em que esses lances podiam ser marcados (quem só jogou no papel fica sem Defesa)
+            if (!existe || pesos.Where(k => k.Value > 0).All(k => a.JogosDoLance(k.Key) == 0)) { notas[i] = null; continue; }
 
-            var porJogo = Math.Max(0, pesos.Sum(p => a.Lance(p.Key) * p.Value)) / Math.Max(a.Jogos, 1);
+            var porJogo = Math.Max(0, pesos.Sum(p => a.PorJogo(p.Key) * p.Value));
             notas[i] = (int)Math.Round(100 * Math.Sqrt(Math.Min(1, porJogo / Reguas[i])));
         }
         return notas;
@@ -92,14 +91,4 @@ public static class AtributosDoAtleta
         notas.Where(n => n is not null).Select(n => n!.Value).ToList() is { Count: > 0 } existem
             ? (int)Math.Round(existem.Average())
             : null;
-
-    private static int Tatico(AtletaEstatistica a, int jogosDoPeriodo)
-    {
-        var presenca = Math.Min(100, 100.0 * a.Jogos / jogosDoPeriodo);
-        var base_ = a.ComResultado > 0
-            ? 0.6 * (100.0 * (a.Vitorias * 3 + a.Empates) / (a.ComResultado * 3)) + 0.4 * presenca
-            : presenca;
-        var cartoes = CartoesNoTatico.Sum(c => a.Lance(c.Key) * c.Value) / Math.Max(a.Jogos, 1);
-        return (int)Math.Round(Math.Clamp(base_ - cartoes, 0, 100));
-    }
 }

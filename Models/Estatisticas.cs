@@ -38,6 +38,12 @@ public static class LancesSumula
     ];
 
     public static string Nome(string chave) => Todos.FirstOrDefault(t => t.Chave == chave).Nome ?? chave;
+
+    /// <summary>
+    /// Os lances que a súmula de PAPEL também guarda (Temporada): esses contam em todos os jogos do ano.
+    /// Os outros (passes, desarmes, defesas...) só existem nos jogos marcados lance a lance no app.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NoPapel = new HashSet<string> { Gol, Assistencia, GolContra, Amarelo, Azul, Vermelho };
 }
 
 /// <summary>Tudo da tela de Estatísticas (função estatisticas, migração 0003).</summary>
@@ -57,7 +63,10 @@ public class AtletaEstatistica
     public bool Ativo { get; set; } = true;
     /// <summary>É o atleta vinculado à conta logada.</summary>
     public bool EuMesmo { get; set; }
+    /// <summary>Todos os jogos dele no período: súmulas do app + súmulas de papel (Temporada).</summary>
     public int Jogos { get; set; }
+    /// <summary>Só os jogos marcados lance a lance na súmula do app.</summary>
+    public int JogosApp { get; set; }
     public int Vitorias { get; set; }
     public int Empates { get; set; }
     public int Derrotas { get; set; }
@@ -68,6 +77,12 @@ public class AtletaEstatistica
 
     public int Lance(string chave) => Lances.GetValueOrDefault(chave);
 
+    /// <summary>Em quantos jogos esse lance pode ter sido marcado: todos (se o papel também guarda) ou só os do app.</summary>
+    public int JogosDoLance(string chave) => LancesSumula.NoPapel.Contains(chave) ? Jogos : JogosApp;
+
+    /// <summary>Média por jogo do lance, contando só os jogos em que ele podia ser marcado.</summary>
+    public double PorJogo(string chave) => JogosDoLance(chave) is > 0 and var n ? (double)Lance(chave) / n : 0;
+
     public int ComResultado => Vitorias + Empates + Derrotas;
 
     /// <summary>Aproveitamento em %: vitória vale 3 pontos e empate vale 1.</summary>
@@ -77,6 +92,9 @@ public class AtletaEstatistica
 public class JogoEstatistica
 {
     public Guid Id { get; set; }
+    /// <summary>Súmula de papel (lançada na Temporada): sem rodada, sem linha do tempo e sem os lances do app.</summary>
+    public bool Papel { get; set; }
+    public string? Obs { get; set; }
     public int? Rodada { get; set; }
     public DateTimeOffset? DataHora { get; set; }
     public int PlacarVermelho { get; set; }

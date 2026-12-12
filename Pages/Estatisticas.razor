@@ -12,10 +12,11 @@
         (totais digitados + jogos lançados + súmulas), os mesmos do admin. Tocar num jogador abre a ficha embaixo
         da linha: os números do ano, a história e os gols ANO A ANO; com login, também o que só existe nos jogos
         lançados lance a lance na súmula do app (vitórias, radar, lances).
-      JOGOS (com login): um cartão por partida finalizada na súmula do app.
+      JOGOS (com login): um cartão por súmula do período: as do app (lance a lance) e as de papel (Temporada),
+        com uma marca onde começou o Cartola (a primeira súmula no app).
 *@
 
-<PageTitle>Estatísticas · Cartola dos Amigos</PageTitle>
+<PageTitle>Estatísticas · Rivvals by AFC</PageTitle>
 
 <div class="pagina est larga">
     <header class="est-topo">
@@ -40,7 +41,73 @@
     <nav class="est-abas" role="tablist" aria-label="O que ver">
         <button type="button" role="tab" aria-selected="@(aba == Aba.Atletas)" class="@(aba == Aba.Atletas ? "on" : "")" @onclick="() => aba = Aba.Atletas">Atletas</button>
         <button type="button" role="tab" aria-selected="@(aba == Aba.Jogos)" class="@(aba == Aba.Jogos ? "on" : "")" @onclick="() => aba = Aba.Jogos">Jogos</button>
+        <span class="est-abas-ajuda">
+            <button type="button" class="ficha-ajuda @(regrasAbertas ? "on" : "")" aria-expanded="@regrasAbertas"
+                    title="Como os números são calculados" aria-label="Como os números são calculados" @onclick="() => regrasAbertas = !regrasAbertas">?</button>
+        </span>
     </nav>
+
+    @if (regrasAbertas)
+    {
+        @* As regras de cálculo da tela. Os pesos saem do próprio código (NotaDaTemporada, AtributosDoAtleta). *@
+        <section class="est-regras" aria-label="Como os números são calculados">
+            <button type="button" class="est-regras-fechar" aria-label="Fechar" @onclick="() => regrasAbertas = false">×</button>
+            <h2>Como os números são calculados</h2>
+
+            <h3>De onde vêm os dados</h3>
+            <ul>
+                <li><b>Todas as súmulas do ano:</b> as do app (lance a lance) e as de papel lançadas na Temporada.</li>
+                <li>A súmula de papel guarda só <b>gols, assistências, gols contra, cartões e o time</b> de cada um. Passes, chutes, desarmes, defesas, faltas e pênaltis só existem nas súmulas lance a lance do app.</li>
+                <li><b>Gols</b> da tabela: a artilharia oficial da pelada (a mesma do histórico desde 2008).</li>
+                <li>Nota, últimos 5, radar e lances aparecem só para quem entrou na conta.</li>
+            </ul>
+
+            <h3>Colunas da tabela</h3>
+            <ul>
+                <li><b>J:</b> jogos no ano. Usa o resumo da Temporada (súmulas + totais digitados pelo admin); sem ele, conta as súmulas.</li>
+                <li><b>Nota:</b> a nota da temporada, de 5 a 10, mista e comparada com a pelada (veja abaixo).</li>
+                <li><b>Últ. 5:</b> o resultado dos últimos 5 jogos dele, o mais recente à direita. <span class="f v">V</span> vitória, <span class="f e">E</span> empate, <span class="f d">D</span> derrota. O placar de uma súmula de papel é a soma dos gols de cada time mais os gols contra do outro.</li>
+                <li><b>Última coluna:</b> gols por padrão; a seleção ao lado da busca troca para assistências, cartões, gols contra ou média (gols ÷ jogos). Tocar no título de J, Nota ou da última coluna ordena por ela; empate divide a posição.</li>
+            </ul>
+
+            <h3>Nota da temporada (de 5 a 10)</h3>
+            <p>A nota é <b>mista</b> e <b>comparada com o resto da pelada</b>. Cada lance tem um peso (lista abaixo) e a soma de (lance × peso) é usada de dois jeitos:</p>
+            <ol>
+                <li><b>Desempenho por jogo (@((NotaDaTemporada.PesoDesempenho * 100).ToString("0"))%):</b> a soma dividida pelos jogos dele. Para quem jogou pouco não ficar com nota extrema, entram @NotaDaTemporada.JogosNeutros jogos "neutros" com a média da pelada. Esse número vira a posição dele no grupo: o melhor da pelada vale 1, o pior vale 0.</li>
+                <li><b>Temporada (@(((1 - NotaDaTemporada.PesoDesempenho) * 100).ToString("0"))%):</b> a soma do ano inteiro, comparada com o maior da pelada (o maior vale 1). Aqui conta quem fez mais no ano, como o artilheiro.</li>
+            </ol>
+            <p class="est-regras-formula">nota = @NotaDaTemporada.Base.ToString("0", PtBr) + 5 × (@NotaDaTemporada.PesoDesempenho.ToString("0.0", PtBr) × desempenho + @((1 - NotaDaTemporada.PesoDesempenho).ToString("0.0", PtBr)) × temporada)</p>
+            <p><b>Exemplos:</b> o melhor por jogo da pelada (desempenho 1) que também tem o maior total do ano (temporada 1) fica com 10,0. Quem está no meio da pelada por jogo (0,5) e fez metade do maior total (0,5) fica com 7,5. O último por jogo e sem nada no ano fica com 5,0.</p>
+            <p>Todos os lances dividem por todos os jogos do período: passes, chutes, desarmes e defesas (que só existem nas súmulas lance a lance do app) valem na proporção dos jogos marcados no app. Presença e vitórias não entram.</p>
+            <ul class="est-regras-pesos">
+                @foreach (var p in NotaDaTemporada.Pesos.OrderByDescending(x => x.Value))
+                {
+                    <li><span><IconeLance Chave="@p.Key" Tamanho="16" /> @LancesSumula.Nome(p.Key)</span><b class="@(p.Value > 0 ? "bom" : "ruim")">@(p.Value > 0 ? "+" : "−")@Math.Abs(p.Value).ToString("0.0#", PtBr)</b></li>
+                }
+            </ul>
+            <p class="est-regras-cores">
+                <span class="nota-t n9">9+</span> <span class="nota-t n8">8+</span> <span class="nota-t n7">7+</span>
+                <span class="nota-t n65">6,5+</span> <span class="nota-t n6">6+</span> <span class="nota-t n5">&lt;6</span>
+            </p>
+
+            <h3>Radar da ficha (de 0 a 100)</h3>
+            <p>Cinco notas que saem só dos lances, também como média por jogo (mesma regra dos jogos que contam). Cada atributo tem uma régua: fazer a régua por jogo vale 100, e a nota é 100 × raiz(o dele ÷ a régua). Presença e vitórias não entram.</p>
+            <ul>
+                @for (var i = 0; i < AtributosDoAtleta.Lista.Count; i++)
+                {
+                    <li><b>@AtributosDoAtleta.Lista[i].Sigla · @AtributosDoAtleta.Lista[i].Nome:</b> @AtributosDoAtleta.Explicacoes[i]</li>
+                }
+            </ul>
+            <p>A nota geral da carta é a média dessas cinco.</p>
+
+            <h3>Ficha do atleta</h3>
+            <ul>
+                <li><b>No Vermelho · no Amarelo - V · E · D:</b> todos os jogos com placar no ano (papel + app).</li>
+                <li><b>Lances:</b> o total e a média por jogo; a seta compara o último jogo dele com a média (em lance ruim, fazer menos é melhor).</li>
+                <li><b>º da pelada:</b> a posição dele entre todos nesse número. Aproveitamento só disputa com 10 jogos ou mais; média de gols, com 5.</li>
+            </ul>
+        </section>
+    }
 
     @if (aba == Aba.Atletas)
     {
@@ -62,7 +129,7 @@
         }
         else
         {
-            <ArtilhariaHistorica Jogadores="jogadoresHist" Gols="golsHist" Ano="anoSel" Eu="Eu">
+            <ArtilhariaHistorica Jogadores="jogadoresHist" Gols="golsHist" Ano="anoSel" Eu="Eu" Tela="tela">
                 <Ficha Context="f"><FichaDoAtleta Dados="f" Tela="tela" JogadoresHist="jogadoresHist" GolsHist="golsHist" Ano="anoSel" Logado="logado" OnTrocarAno="TrocarAno" LinkPerfil="@(Eu is not null && f.AtletaId == Eu)" /></Ficha>
             </ArtilhariaHistorica>
         }
@@ -93,19 +160,30 @@
     }
     else if (tela.Jogos.Count == 0)
     {
-        <p class="est-vazio">@(ano is { } esse && esse < PrimeiroAnoDoApp ? $"Em {esse} ainda não havia súmula no app: os gols desse ano estão na aba Atletas." : $"Ainda não há partida finalizada{(ano is null ? "" : $" em {ano}")}. Os jogos aparecem quando o admin finaliza a súmula.")</p>
+        <p class="est-vazio">@(ano is { } esse && esse < PrimeiroAnoDoApp ? $"Não há súmula guardada de {esse}: os gols desse ano estão na aba Atletas." : $"Ainda não há súmula{(ano is null ? "" : $" em {ano}")}. Os jogos aparecem quando o admin finaliza a súmula ou lança o jogo na Temporada.")</p>
     }
     else
     {
             <ol class="est-lista">
+                @{ var inicioApp = InicioDoCartola; var marcou = false; var algumApp = false; }
                 @foreach (var jogo in tela.Jogos)
                 {
                     var abertoAqui = jogoAberto == jogo.Id;
-                    <li class="est-cartao @(abertoAqui ? "aberto" : "")" @key="jogo.Id">
+                    algumApp |= !jogo.Papel;
+                    @* Onde começou o Cartola: acima, as súmulas do app; abaixo, as de papel de antes *@
+                    if (!marcou && algumApp && inicioApp is { } inicio && jogo.Papel && jogo.DataHora < inicio)
+                    {
+                        marcou = true;
+                        <li class="est-marco" role="separator">
+                            <span class="est-marco-titulo"><IconeUi Nome="tendencia" Tamanho="16" /> Começou o Rivvals · @inicio.ToString("dd/MM/yyyy", PtBr)</span>
+                            <small>acima, as súmulas do app (lance a lance) · abaixo, as súmulas de papel</small>
+                        </li>
+                    }
+                    <li class="est-cartao @(abertoAqui ? "aberto" : "") @(jogo.Papel ? "papel" : "")" @key="jogo.Id">
                         <button type="button" class="est-jogo" aria-expanded="@abertoAqui" @onclick="() => AlternarJogo(jogo)">
                             <span class="est-jogo-topo">
-                                <strong>@(jogo.Rodada is null ? "Partida" : $"Rodada {jogo.Rodada}")</strong>
-                                <small>@(jogo.DataHora?.ToString("ddd, dd/MM/yyyy", PtBr) ?? "") · @jogo.Presentes presentes</small>
+                                <strong>@(jogo.Papel ? "Súmula de papel" : jogo.Rodada is null ? "Partida" : $"Rodada {jogo.Rodada}")</strong>
+                                <small>@(jogo.DataHora?.ToString("ddd, dd/MM/yyyy", PtBr) ?? "") · @jogo.Presentes presentes@(string.IsNullOrWhiteSpace(jogo.Obs) ? "" : $" · {jogo.Obs}")</small>
                             </span>
                             <span class="est-placar">
                                 <span class="lado"><Escudo Config="TimePelada.EscudoVermelho" Tamanho="30" /> Vermelho</span>
@@ -229,6 +307,7 @@
     private int? ano => anoSel == 0 ? null : anoSel;
     private Aba aba = Aba.Atletas;
     private bool logado;
+    private bool regrasAbertas;   // o "?" ao lado das abas
 
     // ----- O histórico de gols desde 2008 (aberto, sem login) -----
     private List<HistoricoArtilheiro> jogadoresHist = new();
@@ -244,6 +323,7 @@
     {
         jogoAberto = jogoAberto == jogo.Id ? null : jogo.Id;
         if (jogoAberto is null || lancesDosJogos.ContainsKey(jogo.Id)) return;
+        if (jogo.Papel) { lancesDosJogos[jogo.Id] = new(); return; }   // papel não tem linha do tempo
         var lista = await Servico.LancesDoJogoAsync(jogo.Id);
         lancesDosJogos[jogo.Id] = lista;
     }
@@ -291,12 +371,16 @@
         .Distinct().OrderByDescending(a => a).ToList();
 
     private int PrimeiroAnoDoApp => tela?.Anos.Count > 0 ? tela.Anos.Min() : DateTime.Now.Year;
+
+    // A primeira súmula no app no período (onde começou o Cartola). null = só papel.
+    private DateTimeOffset? InicioDoCartola => tela?.Jogos.Where(j => !j.Papel && j.DataHora is not null).Select(j => j.DataHora).Min();
     private int? PrimeiroAnoDoHistorico => golsHist.Where(g => g.Ano.HasValue).Select(g => g.Ano).DefaultIfEmpty().Min();
 
     private string Subtitulo => aba == Aba.Atletas
         ? (PrimeiroAnoDoHistorico is { } p ? $"Artilheiros da pelada desde {p}" : "Artilheiros da pelada")
         : tela is not null
-            ? (tela.Jogos.Count == 1 ? "1 partida finalizada" : $"{tela.Jogos.Count} partidas finalizadas") + (ano is null ? "" : $" em {ano}")
+            ? (tela.Jogos.Count == 1 ? "1 súmula" : $"{tela.Jogos.Count} súmulas") + (ano is null ? "" : $" em {ano}")
+              + (tela.Jogos.Count(j => j.Papel) is > 0 and var papel ? $" · {tela.Jogos.Count - papel} no app, {papel} no papel" : "")
             : "Cada jogo lance a lance";
 
     private async Task TrocarAno(int novo)

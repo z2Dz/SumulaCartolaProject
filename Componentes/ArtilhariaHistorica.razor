@@ -1,4 +1,4 @@
-@using SumulaCartolaProject.Models
+﻿@using SumulaCartolaProject.Models
 @using SumulaCartolaProject.Servicos
 @inject ServicoHistorico Servico
 @inject ServicoTemporada ServicoTemp
@@ -8,6 +8,9 @@
     A ARTILHARIA da pelada desde 2008: era a página Histórico de gols, agora a aba Artilharia de Estatísticas
     (aberta para todos, sem login). Quem carrega o histórico e escolhe o ano é a página (Ano 0 = Geral).
     Tocar num jogador abre a FICHA dele logo abaixo da linha (a página monta o que vai nela: Ficha).
+    Colunas: # · foto · nome · J (jogos) · NOTA da temporada (Models/NotaDaTemporada, estilo site de estatística)
+    · ÚLT. 5 (V/E/D dos últimos 5 jogos dele) · e a última, que a seleção ao lado da busca troca
+    (gols, assistências, cartões, gols contra, média). Nota e forma saem das súmulas (Tela, pede login).
 *@
 
 <div class="hist">
@@ -33,26 +36,25 @@
 
             <div class="m-filtro">
                 <input type="search" placeholder="Buscar jogador" @bind="busca" @bind:event="oninput" />
-                <select @bind="filtro">
+                <select class="sel-coluna" @bind="coluna" @bind:after="TrocouColuna" aria-label="O que mostrar na última coluna">
+                    @OpcoesDaColuna
+                </select>
+                <select @bind="filtro" aria-label="Quem aparece">
                     <option value="todos">Todos</option>
                     <option value="ativos">Só ativos</option>
                     <option value="inativos">Só inativos</option>
                 </select>
             </div>
 
-            <div class="m-tabela @(EhTemporadaAtual ? "" : "so-gols")">
+            <div class="m-tabela @(Tela is null ? "sem-tela" : "")">
                 <div class="m-row m-head">
                     <span class="c-pos">#</span>
+                    <span class="c-foto"></span>
                     <span class="c-nome">JOGADOR</span>
-                    <span class="c-n ord @Ord("v") t-v" title="Jogos no Vermelho (clique para ordenar)" @onclick='() => Ordenar("v")'>V</span>
-                    <span class="c-n ord @Ord("a") t-a" title="Jogos no Amarelo (clique para ordenar)" @onclick='() => Ordenar("a")'>A</span>
-                    <span class="c-n ord @Ord("am")" title="Cartões amarelos (clique para ordenar)" @onclick='() => Ordenar("am")'><u class="cart am"></u></span>
-                    <span class="c-n ord @Ord("az")" title="Cartões azuis (clique para ordenar)" @onclick='() => Ordenar("az")'><u class="cart az"></u></span>
-                    <span class="c-n ord @Ord("vm")" title="Cartões vermelhos (clique para ordenar)" @onclick='() => Ordenar("vm")'><u class="cart vm"></u></span>
-                    <span class="c-m ord @Ord("med")" title="Gols por jogo (clique para ordenar)" @onclick='() => Ordenar("med")'>MÉD</span>
-                    <span class="c-n ord @Ord("ast")" title="Assistências (clique para ordenar)" @onclick='() => Ordenar("ast")'>AST</span>
-                    <span class="c-n ord @Ord("gc")" title="Gols contra (clique para ordenar)" @onclick='() => Ordenar("gc")'>GC</span>
-                    <span class="c-g ord @Ord("gols")" title="Gols (clique para ordenar)" @onclick='() => Ordenar("gols")'>GOLS</span>
+                    <span class="c-j ord @Ord("j")" title="Jogos (clique para ordenar)" @onclick='() => Ordenar("j")'>J</span>
+                    <span class="c-nota ord @Ord("nota")" title="Nota da temporada (clique para ordenar)" @onclick='() => Ordenar("nota")'>NOTA</span>
+                    <span class="c-forma" title="Últimos 5 jogos dele: V vitória, E empate, D derrota (o mais recente à direita)">ÚLT. 5</span>
+                    <span class="c-g ord @Ord("col")" title="@ColunaAtual.Nome (clique para ordenar)" @onclick='() => Ordenar("col")'>@ColunaAtual.Curto</span>
                 </div>
                 <div class="m-corpo">
                     @if (Linhas.Count == 0)
@@ -62,20 +64,17 @@
                     @foreach (var l in tabela)
                     {
                         var r = ResumoDe(l, porAtleta);
+                            var est = EstDe(l);
                         var aberta = abertoJogador == l.JogadorId;
                         <div class="m-row @(l.Posicao == 1 ? "p1" : "") com-ficha @(aberta ? "aberta" : "") @(EhEu(l) ? "eu" : "")" @key="l.JogadorId"
                              @onclick="() => Alternar(l)" aria-expanded="@(aberta ? "true" : "false")">
                             <span class="c-pos">@l.Posicao</span>
+                            <span class="c-foto">@Foto(l, est, 26)</span>
                             <span class="c-nome @(l.Ativo ? "" : "off")">@l.Nome@(EhEu(l) ? " (você)" : "")</span>
-                            <span class="c-n t-v">@(r is null ? "–" : r.JogosVermelho.ToString())</span>
-                            <span class="c-n t-a">@(r is null ? "–" : r.JogosAmarelo.ToString())</span>
-                            <span class="c-n">@(r is null ? "–" : r.Amarelos.ToString())</span>
-                            <span class="c-n">@(r is null ? "–" : r.Azuis.ToString())</span>
-                            <span class="c-n">@(r is null ? "–" : r.Vermelhos.ToString())</span>
-                            <span class="c-m">@MediaTexto(l, r)</span>
-                            <span class="c-n">@(r is null ? "–" : r.Assistencias.ToString())</span>
-                            <span class="c-n gc">@(r is null ? "–" : r.GolsContra.ToString())</span>
-                            <span class="c-g"><b>@l.Gols</b></span>
+                            <span class="c-j">@(JogosDe(r, est)?.ToString() ?? "–")</span>
+                            <span class="c-nota">@Nota(est)</span>
+                            <span class="c-forma">@Forma(est)</span>
+                            <span class="c-g"><b>@ValorTexto(l, r, est)</b></span>
                         </div>
                         @if (aberta && Ficha is not null)
                         {
@@ -128,10 +127,13 @@
                 </aside>
             }
 
-            <div class="hist-principal">
+            <div class="hist-principal @(Tela is null ? "sem-tela" : "")">
                 <div class="hist-filtros">
                     <input type="search" placeholder="Buscar jogador" @bind="busca" @bind:event="oninput" />
-                    <select @bind="filtro">
+                    <select class="sel-coluna" @bind="coluna" @bind:after="TrocouColuna" aria-label="O que mostrar na última coluna">
+                        @OpcoesDaColuna
+                    </select>
+                    <select @bind="filtro" aria-label="Quem aparece">
                         <option value="todos">Todos</option>
                         <option value="ativos">Só ativos</option>
                         <option value="inativos">Só inativos</option>
@@ -153,49 +155,30 @@
                 }
                 else
                 {
-                    @if (EhTemporadaAtual)
-                    {
-                        <div class="hist-cab hist-cab-g" aria-hidden="true">
-                            <span class="g1">JOGOS NO TIME</span>
-                            <span class="g2">CARTÕES</span>
-                            <span class="g3">GOLS/JOGO</span>
-                            <span class="g4">OUTROS</span>
-                        </div>
-                        <div class="hist-cab">
-                            <span class="pos">#</span>
-                            <span class="nome">JOGADOR</span>
-                            <span class="n ord @Ord("v") t-v" title="Jogos no time Vermelho (clique para ordenar)" @onclick='() => Ordenar("v")'>VERM.</span>
-                            <span class="n ord @Ord("a") t-a" title="Jogos no time Amarelo (clique para ordenar)" @onclick='() => Ordenar("a")'>AMAR.</span>
-                            <span class="n ord @Ord("am")" title="Cartões amarelos (clique para ordenar)" @onclick='() => Ordenar("am")'><u class="cart am"></u> AM</span>
-                            <span class="n ord @Ord("az")" title="Cartões azuis (clique para ordenar)" @onclick='() => Ordenar("az")'><u class="cart az"></u> AZ</span>
-                            <span class="n ord @Ord("vm")" title="Cartões vermelhos (clique para ordenar)" @onclick='() => Ordenar("vm")'><u class="cart vm"></u> VM</span>
-                            <span class="n ord @Ord("med")" title="Média de gols por jogo (clique para ordenar)" @onclick='() => Ordenar("med")'>MÉD.</span>
-                            <span class="n ord @Ord("ast")" title="Assistências (clique para ordenar)" @onclick='() => Ordenar("ast")'>AST.</span>
-                            <span class="n ord @Ord("gc")" title="Gols contra (clique para ordenar)" @onclick='() => Ordenar("gc")'>G.C.</span>
-                            <span class="gols ord @Ord("gols")" title="Gols (clique para ordenar)" @onclick='() => Ordenar("gols")'>GOLS</span>
-                        </div>
-                    }
-                    <ol class="hist-lista @(EhTemporadaAtual ? "com-stats" : "")">
+                    <div class="hist-cab">
+                        <span class="pos">#</span>
+                        <span class="foto"></span>
+                        <span class="nome">JOGADOR</span>
+                        <span class="n ord @Ord("j")" title="Jogos (clique para ordenar)" @onclick='() => Ordenar("j")'>JOGOS</span>
+                        <span class="n ord @Ord("nota")" title="Nota da temporada (clique para ordenar)" @onclick='() => Ordenar("nota")'>NOTA</span>
+                        <span class="n" title="Últimos 5 jogos dele: V vitória, E empate, D derrota (o mais recente à direita)">ÚLTIMOS 5</span>
+                        <span class="gols ord @Ord("col")" title="@ColunaAtual.Nome (clique para ordenar)" @onclick='() => Ordenar("col")'>@ColunaAtual.Curto</span>
+                    </div>
+                    <ol class="hist-lista com-stats">
                         @foreach (var l in tabela)
                         {
                             var r = ResumoDe(l, porAtleta);
+                            var est = EstDe(l);
                             var aberta = abertoJogador == l.JogadorId;
                             <li class="@(l.Posicao <= 3 ? "top" + l.Posicao : "") com-ficha @(aberta ? "aberta" : "") @(EhEu(l) ? "eu" : "")" @key="l.JogadorId"
                                 @onclick="() => Alternar(l)" title="@(aberta ? "Fechar a ficha" : "Ver a ficha de " + l.Nome)">
                                 <span class="pos">@l.Posicao</span>
+                                <span class="foto">@Foto(l, est, 32)</span>
                                 <span class="nome">@l.Nome@(EhEu(l) ? " (você)" : "") @if (!l.Ativo){<em>inativo</em>}</span>
-                                @if (EhTemporadaAtual)
-                                {
-                                    <span class="n">@(r is null ? "–" : r.JogosVermelho.ToString())</span>
-                                    <span class="n">@(r is null ? "–" : r.JogosAmarelo.ToString())</span>
-                                    <span class="n">@(r is null ? "–" : r.Amarelos.ToString())</span>
-                                    <span class="n">@(r is null ? "–" : r.Azuis.ToString())</span>
-                                    <span class="n">@(r is null ? "–" : r.Vermelhos.ToString())</span>
-                                    <span class="n med">@MediaTexto(l, r)</span>
-                                    <span class="n">@(r is null ? "–" : r.Assistencias.ToString())</span>
-                                    <span class="n gc">@(r is null ? "–" : r.GolsContra.ToString())</span>
-                                }
-                                <span class="gols">@l.Gols</span>
+                                <span class="n">@(JogosDe(r, est)?.ToString() ?? "–")</span>
+                                <span class="n">@Nota(est)</span>
+                                <span class="n">@Forma(est)</span>
+                                <span class="gols">@ValorTexto(l, r, est)</span>
                             </li>
                             @if (aberta && Ficha is not null)
                             {
@@ -223,12 +206,112 @@
     [Parameter] public RenderFragment<FichaHistorica>? Ficha { get; set; }
     /// <summary>O atleta da conta de quem está vendo: a linha dele aparece marcada e a ficha já abre.</summary>
     [Parameter] public Guid? Eu { get; set; }
+    /// <summary>As súmulas do período (app + papel; null sem login): foto, nota da temporada e últimos 5 jogos.</summary>
+    [Parameter] public TelaEstatisticas? Tela { get; set; }
+
+    // ---- A última coluna (a seleção ao lado da busca troca o que ela mostra) ----
+    // Todos os lances da súmula, na mesma ordem e nos mesmos grupos do "Ordenar por" do Ranking.
+    // Lance = a chave do lance (LancesSumula): o número vem das súmulas do período (Tela); sem ela, "–".
+    sealed record Coluna(string Chave, string Nome, string Curto, string Grupo, string? Lance = null);
+    static readonly Coluna[] Colunas =
+    [
+        new("gols", "Gols", "GOLS", "Ataque"),
+        new("med", "Média de gols", "MÉD", "Ataque"),
+        new("ast", "Assistências", "AST", "Ataque"),
+        new("chu", "Chutes ao gol", "CHU", "Ataque", LancesSumula.ChuteGol),
+        new("pas", "Passes certos", "PAS", "Meio e defesa", LancesSumula.PasseCerto),
+        new("des", "Desarmes", "DES", "Meio e defesa", LancesSumula.Desarme),
+        new("def", "Defesas", "DEF", "Meio e defesa", LancesSumula.Defesa),
+        new("pe", "Passes errados", "PE", "Erros", LancesSumula.PasseErrado),
+        new("fal", "Faltas cometidas", "FAL", "Erros", LancesSumula.FaltaCometida),
+        new("pc", "Pênaltis cometidos", "PC", "Erros", LancesSumula.PenaltiCometido),
+        new("pp", "Pênaltis perdidos", "PP", "Erros", LancesSumula.PenaltiPerdido),
+        new("gc", "Gols contra", "GC", "Erros"),
+        new("am", "Cartões amarelos", "AM", "Cartões"),
+        new("az", "Cartões azuis", "AZ", "Cartões"),
+        new("vm", "Cartões vermelhos", "VM", "Cartões"),
+    ];
+
+    RenderFragment OpcoesDaColuna => __builder =>
+    {
+        @foreach (var grupo in Colunas.GroupBy(c => c.Grupo))
+        {
+            <optgroup label="@grupo.Key">
+                @foreach (var c in grupo)
+                {
+                    <option value="@c.Chave">@c.Nome</option>
+                }
+            </optgroup>
+        }
+    };
+    string coluna = "gols";
+    Coluna ColunaAtual => Colunas.FirstOrDefault(c => c.Chave == coluna) ?? Colunas[0];
+
+    void TrocouColuna() { ordem = "col"; ordemDesc = true; }
+
+    AtletaEstatistica? EstDe(LinhaRanking l) =>
+        Tela is not null && AtletaDe(l) is Guid id ? Tela.Atletas.FirstOrDefault(a => a.AtletaId == id) : null;
+
+    // Jogos: o resumo da temporada (conta também os totais digitados); sem ele, as súmulas que a tela juntou
+    static int? JogosDe(ResumoTemporada? r, AtletaEstatistica? est) =>
+        r is { Jogos: > 0 } ? r.Jogos : est is { Jogos: > 0 } ? est.Jogos : null;
+
+    double? ValorColuna(LinhaRanking l, ResumoTemporada? r, AtletaEstatistica? est) => coluna switch
+    {
+        "ast" => r?.Assistencias ?? est?.Lance(LancesSumula.Assistencia),
+        "am" => r?.Amarelos ?? est?.Lance(LancesSumula.Amarelo),
+        "az" => r?.Azuis ?? est?.Lance(LancesSumula.Azul),
+        "vm" => r?.Vermelhos ?? est?.Lance(LancesSumula.Vermelho),
+        "gc" => r?.GolsContra ?? est?.Lance(LancesSumula.GolContra),
+        "med" => JogosDe(r, est) is int j ? (double)l.Gols / j : null,
+        "gols" => l.Gols,
+        _ => ColunaAtual.Lance is { } lance && est is not null ? est.Lance(lance) : null
+    };
+
+    string ValorTexto(LinhaRanking l, ResumoTemporada? r, AtletaEstatistica? est) =>
+        ValorColuna(l, r, est) is not double v ? "–" : coluna == "med" ? v.ToString("0.0", PtBr) : ((int)v).ToString();
+
+    RenderFragment Foto(LinhaRanking l, AtletaEstatistica? est, int tamanho) => __builder =>
+    {
+        <FotoJogador Nome="@l.Nome" FotoUrl="@est?.FotoUrl" Posicoes="@(est?.Posicoes)" Tamanho="tamanho" />
+    };
+
+    RenderFragment Nota(AtletaEstatistica? est) => __builder =>
+    {
+        if (est is not null && NotaDaTemporada.Do(Tela!, est) is double n)
+        {
+            <span class="nota-t @NotaDaTemporada.Faixa(n)" title="Nota da temporada: média dos jogos, começando em 6,0 e somando os lances">@n.ToString("0.0", PtBr)</span>
+        }
+        else
+        {
+            <span class="suave">–</span>
+        }
+    };
+
+    RenderFragment Forma(AtletaEstatistica? est) => __builder =>
+    {
+        var f = est is not null && Tela is not null ? NotaDaTemporada.Forma(Tela, est.AtletaId) : new List<char>();
+        <span class="forma-5" aria-label="Últimos 5 jogos: @(f.Count == 0 ? "sem jogos" : string.Join(" ", f))">
+            @for (var i = 0; i < 5 - f.Count; i++)
+            {
+                <i class="x"></i>
+            }
+            @foreach (var c in f)
+            {
+                <i class="@c.ToString().ToLowerInvariant()">@c</i>
+            }
+        </span>
+    };
 
     /// <summary>Um jogador da tabela, para a ficha: os gols do ano escolhido (ou de toda a história, no Geral),
     /// a posição e, na temporada atual, o resumo (jogos, times, cartões, assistências).</summary>
     public sealed record FichaHistorica(long JogadorId, Guid? AtletaId, string Nome, bool Ativo, int Gols, int Posicao, ResumoTemporada? Resumo, IReadOnlyList<ResumoTemporada> Resumos);
 
-    List<HistoricoArtilheiro> jogadores => Jogadores;
+    // Os jogadores do histórico e, com login, os atletas ativos do app que ainda não têm linha no histórico
+    // (nunca tiveram gol digitado): entram com 0 gols e um id negativo, só para a lista.
+    List<HistoricoArtilheiro> jogadores => soDoApp.Count == 0 ? Jogadores : Jogadores.Concat(soDoApp).ToList();
+    List<HistoricoArtilheiro> soDoApp = new();
+    Dictionary<Guid, bool> ativoNoApp = new();
     List<HistoricoGol> gols => Gols;
     string busca = "";
     string filtro = "todos";
@@ -243,6 +326,23 @@
     {
         try { pelada = await Servico.CarregarPeladaAsync(); peladaOk = true; }
         catch { peladaOk = false; }
+
+        // O "ativo" do cadastro do atleta (Admin > Atletas). Só com login (a tabela de atletas pede);
+        // sem ela, vale o "joga na pelada" do histórico.
+        try
+        {
+            var atletas = await Servico.CarregarAtletasAsync();
+            ativoNoApp = atletas.ToDictionary(a => a.Id, a => a.Ativo);
+            var ligados = Jogadores.Where(j => j.AtletaId.HasValue).Select(j => j.AtletaId!.Value).ToHashSet();
+            // (quem tem o mesmo nome de um jogador da planilha sem atleta ligado não entra de novo: seria o mesmo)
+            var nomesSemAtleta = Jogadores.Where(j => !j.AtletaId.HasValue)
+                .SelectMany(j => new[] { j.Nome, j.NomePlanilha }).Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim().ToLowerInvariant()).ToHashSet();
+            soDoApp = atletas.Where(a => a.Ativo && !ligados.Contains(a.Id) && !nomesSemAtleta.Contains(a.Nome.Trim().ToLowerInvariant()))
+                .Select((a, i) => new HistoricoArtilheiro { JogadorId = -(i + 1), Nome = a.Nome, NomePlanilha = a.Nome, AtletaId = a.Id, Ativo = true, Total = 0 })
+                .ToList();
+        }
+        catch { ativoNoApp = new(); soDoApp = new(); }
     }
 
     int anoCarregado = -1;
@@ -275,7 +375,11 @@
     Dictionary<long, bool> pelada = new();
     bool peladaOk;
 
-    bool JogaNaPelada(HistoricoArtilheiro j) => peladaOk ? pelada.GetValueOrDefault(j.JogadorId) : j.Ativo;
+    // Ligado a um atleta do app: vale o "ativo" do cadastro dele (o mesmo que o admin marca em Atletas).
+    // Sem atleta ligado (só da planilha): o "joga na pelada" do histórico.
+    bool JogaNaPelada(HistoricoArtilheiro j) =>
+        j.AtletaId is Guid id && ativoNoApp.TryGetValue(id, out var ativo) ? ativo
+        : peladaOk ? pelada.GetValueOrDefault(j.JogadorId) : j.Ativo;
 
     // Jogos, média e cartões vêm do resumo da temporada. Se a leitura falhar, os cartões mostram "—".
     async Task CarregarResumoAsync(int ano)
@@ -345,34 +449,26 @@
 
     // ---- Ordenação da tabela (só na temporada atual, onde existem as estatísticas) ----
     // Primeiro clique em uma coluna ordena do maior para o menor; clicar de novo inverte.
-    string ordem = "gols";
+    string ordem = "col";   // "col" = a última coluna (a da seleção), "j" = jogos, "nota" = nota
     bool ordemDesc = true;
 
     void Ordenar(string chave)
     {
-        if (!EhTemporadaAtual) return;
         if (ordem == chave) ordemDesc = !ordemDesc;
         else { ordem = chave; ordemDesc = true; }
     }
 
-    string Ord(string chave) => EhTemporadaAtual && ordem == chave ? (ordemDesc ? "on" : "on asc") : "";
+    string Ord(string chave) => ordem == chave ? (ordemDesc ? "on" : "on asc") : "";
 
-    // Jogadores sem resumo na temporada (null) ficam sempre no fim, em qualquer direção.
+    // Jogadores sem o valor (null) ficam sempre no fim, em qualquer direção.
     double? ValorOrdem(LinhaRanking l, ResumoTemporada? r)
     {
-        if (ordem == "gols") return l.Gols;
-        if (r is null) return null;
+        var est = EstDe(l);
         return ordem switch
         {
-            "v" => r.JogosVermelho,
-            "a" => r.JogosAmarelo,
-            "am" => r.Amarelos,
-            "az" => r.Azuis,
-            "vm" => r.Vermelhos,
-            "ast" => r.Assistencias,
-            "gc" => r.GolsContra,
-            "med" => r.Jogos > 0 ? (double)l.Gols / r.Jogos : (double?)null,
-            _ => l.Gols
+            "j" => JogosDe(r, est),
+            "nota" => est is null ? null : NotaDaTemporada.Do(Tela!, est),
+            _ => ValorColuna(l, r, est)
         };
     }
 
@@ -381,7 +477,7 @@
     List<LinhaRanking> LinhasTabela(Dictionary<Guid, ResumoTemporada> porAtleta)
     {
         var baseL = Linhas;
-        if (!EhTemporadaAtual || (ordem == "gols" && ordemDesc)) return baseL;
+        if (ordem == "col" && coluna == "gols" && ordemDesc) return baseL;
 
         var q = baseL.Select(l => (L: l, V: ValorOrdem(l, ResumoDe(l, porAtleta)))).ToList();
         var ord = (ordemDesc
@@ -406,13 +502,24 @@
                 ? jogadores.Select(j => (j, j.Total ?? 0))
                 : jogadores.Select(j => (j, golsAno!.GetValueOrDefault(j.JogadorId)));
 
-            // Na tabela da temporada atual, quem só tem assistência ou gol contra também aparece (com 0 gols).
+            // Na tabela, quem só tem assistência, gol contra ou cartão também aparece (com 0 gols).
             var porAtleta = aplicarFiltros && EhTemporadaAtual ? ResumoPorAtleta : null;
-            bool Participou(HistoricoArtilheiro j) =>
-                porAtleta is not null && j.AtletaId is Guid id && porAtleta.TryGetValue(id, out var r)
-                && (r.Assistencias > 0 || r.GolsContra > 0);
+            bool Participou(HistoricoArtilheiro j)
+            {
+                if (!aplicarFiltros || j.AtletaId is not Guid id) return false;
+                // Cartão só traz gente nova para a lista quando a coluna escolhida é de cartão
+                var cartoes = coluna is "am" or "az" or "vm";
+                if (porAtleta is not null && porAtleta.TryGetValue(id, out var r)
+                    && r.Assistencias + r.GolsContra + (cartoes ? r.Amarelos + r.Azuis + r.Vermelhos : 0) > 0) return true;
+                var chaves = cartoes
+                    ? new[] { LancesSumula.Assistencia, LancesSumula.GolContra, LancesSumula.Amarelo, LancesSumula.Azul, LancesSumula.Vermelho }
+                    : new[] { LancesSumula.Assistencia, LancesSumula.GolContra };
+                return Tela?.Atletas.FirstOrDefault(a => a.AtletaId == id) is { } e && chaves.Any(k => e.Lance(k) > 0);
+            }
 
-            var q = basico.Where(x => x.G > 0 || Participou(x.J));
+            // Quem está ativo aparece na temporada atual e no Geral mesmo sem gol (ex.: goleiro, ou quem ainda não marcou)
+            var ativosSemGol = aplicarFiltros && (Aba == 0 || EhTemporadaAtual);
+            var q = basico.Where(x => x.G > 0 || Participou(x.J) || (ativosSemGol && JogaNaPelada(x.J)));
             if (aplicarFiltros && filtro == "ativos") q = q.Where(x => JogaNaPelada(x.J));
             if (aplicarFiltros && filtro == "inativos") q = q.Where(x => !JogaNaPelada(x.J));
             if (aplicarFiltros && !string.IsNullOrWhiteSpace(busca))
@@ -509,7 +616,8 @@
         .hist-lista .gols { font-size: 1.3rem; }
         .hist-lista .pos { font-size: 1.05rem; }
         .hist-corpo .hist-cab { display: grid; flex: none; }
-        .hist-cab, .hist-lista.com-stats li { grid-template-columns: 2.5rem 1fr repeat(5, 3.7rem) 3.8rem repeat(2, 3.4rem) 3.4rem; gap: .5rem; align-items: center; }
+        .hist-cab, .hist-lista.com-stats li { grid-template-columns: 2.5rem 2.2rem minmax(0, 1fr) 4.2rem 4.2rem 7.5rem 4.2rem; gap: .6rem; align-items: center; }
+        .hist-lista.com-stats li .foto { display: flex; }
         .hist-cab { padding: 0 1.2rem .45rem; font-size: .78rem; font-weight: 700; letter-spacing: .04em; opacity: .85; }
         .hist-cab .pos { width: auto; text-align: center; }
         .hist-cab .n, .hist-lista.com-stats li .n { text-align: center; }
@@ -531,6 +639,35 @@
     .cart { display: inline-block; width: .6rem; height: .85rem; border-radius: 2px; vertical-align: middle; }
     .cart.am { background: #ffd24a; } .cart.az { background: #3b82f6; } .cart.vm { background: #ef4444; }
     .hist-cab { display: none; }
+    .nota-t { display: inline-block; min-width: 2.1rem; padding: .1rem .25rem; border-radius: 6px; font-weight: 800; font-size: .78rem; text-align: center; }
+    .nota-t.n9 { background: #2f6fd1; color: #fff; }
+    .nota-t.n8 { background: #19a974; color: #04342c; }
+    .nota-t.n7 { background: #7cbf3a; color: #173404; }
+    .nota-t.n65 { background: #e0c326; color: #412402; }
+    .nota-t.n6 { background: #e08a26; color: #412402; }
+    .nota-t.n5 { background: #e5484d; color: #fff; }
+    .forma-5 { display: inline-grid; grid-template-columns: repeat(5, .82rem); gap: .12rem; vertical-align: middle; }
+    .forma-5 i { height: .95rem; border-radius: 3px; font-style: normal; font-size: .58rem; line-height: .95rem; font-weight: 800; text-align: center; }
+    .forma-5 .v { background: #19c98a; color: #04342c; }
+    .forma-5 .e { background: #5f6b66; color: #e6edf3; }
+    .forma-5 .d { background: #e5484d; color: #fff; }
+    .forma-5 .x { background: rgba(255,255,255,.06); }
+    @@media (min-width: 900px) {
+        .nota-t { font-size: .9rem; min-width: 2.6rem; }
+        .forma-5 { grid-template-columns: repeat(5, 1.15rem); gap: .2rem; }
+        .forma-5 i { height: 1.2rem; line-height: 1.2rem; font-size: .7rem; }
+    }
+    .m-filtro .sel-coluna, .hist-filtros .sel-coluna { border-color: var(--acento); }
+    .m-filtro select { flex: none; width: 5.4rem; }
+    .m-filtro select.sel-coluna { width: 7.6rem; }
+    /* Sem login não há súmulas: nota e últimos 5 somem */
+    .sem-tela .c-nota, .sem-tela .c-forma { display: none; }
+    .sem-tela .m-row { grid-template-columns: 1.2rem 1.6rem minmax(0, 1fr) 1.8rem 2.2rem; }
+    .sem-tela .hist-cab span:nth-child(5), .sem-tela .hist-cab span:nth-child(6),
+    .sem-tela .hist-lista.com-stats li > span:nth-child(5), .sem-tela .hist-lista.com-stats li > span:nth-child(6) { display: none; }
+    @@media (min-width: 900px) {
+        .sem-tela .hist-cab, .sem-tela .hist-lista.com-stats li { grid-template-columns: 2.5rem 2.2rem minmax(0, 1fr) 4.2rem 4.2rem; }
+    }
     .ord { cursor: pointer; user-select: none; }
     .ord:hover { text-decoration: underline; }
     .hist-cab .ord.on, .m-head .ord.on { color: #3ee0a8; }
@@ -569,7 +706,10 @@
         .m-tabela > * { flex: none; }
         .m-corpo { flex: 1 1 auto !important; min-height: 0; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; padding: 0 .35rem .35rem; }
         .m-corpo::-webkit-scrollbar { display: none; }
-        .m-row { display: grid; grid-template-columns: 1.2rem 1fr 1.4rem 1.4rem 1.3rem 1.3rem 1.3rem 1.7rem 1.4rem 1.4rem 2.2rem; gap: .2rem; align-items: center; padding: .5rem .4rem; font-size: .8rem; }
+        .m-row { display: grid; grid-template-columns: 1.2rem 1.6rem minmax(0, 1fr) 1.5rem 2.1rem 4.6rem 2.2rem; gap: .3rem; align-items: center; padding: .45rem .4rem; font-size: .8rem; }
+        .m-row .c-foto { display: flex; }
+        .m-row .c-j { text-align: center; font-size: .75rem; opacity: .85; }
+        .m-row .c-nota, .m-row .c-forma { text-align: center; }
         .m-corpo .m-row { border-radius: 10px; margin-top: .25rem; border: 1px solid rgba(80,200,180,.15); }
         .m-corpo .m-row.p1 { background: rgba(31,163,122,.25); border-color: #1fa37a; }
         .m-head { font-size: .62rem; letter-spacing: .04em; opacity: .85; font-weight: 700; padding-top: .6rem; padding-bottom: .4rem; border-bottom: 1px solid rgba(80,200,180,.2); }

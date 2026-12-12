@@ -14,17 +14,50 @@
 
     Quem diz O QUE vai na imagem é a tela (Montar devolve um CartaoCompartilhado, de Models).
     Compacto: uma pílula pequena, para ir ao lado de um título.
+
+    VÁRIAS IMAGENS (11/12/2026): com MontarVarios (em vez de Montar), a prévia mostra todas lado a lado e a
+    pessoa arrasta para os lados (as bolinhas embaixo dizem qual está na tela). "Enviar" manda a que está na tela.
+
+    VÁRIAS OPÇÕES (11/12/2026): com Opcoes, o botão abre uma lista ("Top 3", "Time da rodada"...) e a pessoa
+    escolhe qual imagem gerar. Um botão só no lugar de vários (a tela Ranking).
 *@
 
-<button type="button" class="compartilhar @(Compacto ? "compacto" : "") @Classe" @onclick="PrepararAsync" disabled="@(preparando || Desligado)"
-        title="@Texto" aria-label="@(Compacto ? Texto : null)">
+<button type="button" class="compartilhar @(Compacto ? "compacto" : "") @(SoIcone ? "so-icone" : "") @Classe" @onclick="ClicarAsync" disabled="@(preparando || Desligado)"
+        title="@Texto" aria-label="@(Compacto || SoIcone ? Texto : null)">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
         <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
     </svg>
-    <span>@(preparando ? (Compacto ? "…" : "Preparando a imagem…") : Texto)</span>
+    @if (!SoIcone)
+    {
+        <span>@(preparando ? (Compacto ? "…" : "Preparando a imagem…") : Texto)</span>
+    }
 </button>
+
+@if (menuAberto && Opcoes is not null)
+{
+    <div class="previa-fundo" @onclick="() => menuAberto = false">
+        <div class="previa pt-janela compartilhar-janela" role="dialog" aria-modal="true" aria-label="@Texto" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>@Texto</h3>
+                <button type="button" class="adm-icone" @onclick="() => menuAberto = false" aria-label="Fechar">✕</button>
+            </div>
+            <div class="compartilhar-opcoes">
+                @foreach (var op in Opcoes)
+                {
+                    <button type="button" class="compartilhar-opcao" disabled="@op.Desligado" @onclick="() => EscolherAsync(op)">
+                        <strong>@op.Texto</strong>
+                        @if (!string.IsNullOrEmpty(op.Dica))
+                        {
+                            <small>@op.Dica</small>
+                        }
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
 
 @if (erro is not null)
 {
@@ -39,7 +72,26 @@
                 <h3>Compartilhar</h3>
                 <button type="button" class="adm-icone" @onclick="FecharAsync" aria-label="Fechar">✕</button>
             </div>
-            <img class="compartilhar-previa" src="@previa" alt="A imagem que vai ser compartilhada" />
+            @if (previas.Count > 1)
+            {
+                <div class="compartilhar-trilho" @ref="trilho">
+                    @foreach (var (url, i) in previas.Select((u, i) => (u, i)))
+                    {
+                        <img class="compartilhar-previa" src="@url" alt="Imagem @(i + 1) de @previas.Count" />
+                    }
+                </div>
+                <div class="compartilhar-bolinhas" @ref="bolinhas" aria-hidden="true">
+                    @for (var i = 0; i < previas.Count; i++)
+                    {
+                        <span class="@(i == 0 ? "ligada" : "")"></span>
+                    }
+                </div>
+                <p class="compartilhar-dica">Arraste para o lado para ver a outra imagem</p>
+            }
+            else
+            {
+                <img class="compartilhar-previa" src="@previa" alt="A imagem que vai ser compartilhada" />
+            }
             @if (aviso is not null)
             {
                 <p class="compartilhar-aviso" role="status">@aviso</p>
@@ -54,7 +106,10 @@
 
 @code {
     /// <summary>Monta o cartão com o que a tela mostra agora (null = nada para compartilhar).</summary>
-    [Parameter, EditorRequired] public Func<Task<CartaoCompartilhado?>> Montar { get; set; } = default!;
+    [Parameter] public Func<Task<CartaoCompartilhado?>>? Montar { get; set; }
+
+    /// <summary>Várias imagens numa prévia só (arrastar para os lados). Os nulos ficam de fora.</summary>
+    [Parameter] public Func<Task<IReadOnlyList<CartaoCompartilhado?>>>? MontarVarios { get; set; }
 
     [Parameter] public string Texto { get; set; } = "Compartilhar no WhatsApp";
 
@@ -63,28 +118,78 @@
 
     [Parameter] public bool Desligado { get; set; }
 
+    /// <summary>Só o ícone (o texto vai no title e no aria-label).</summary>
+    [Parameter] public bool SoIcone { get; set; }
+
     [Parameter] public string? Classe { get; set; }
+
+    /// <summary>Várias imagens para escolher: o botão abre a lista e a escolhida é gerada.</summary>
+    [Parameter] public IReadOnlyList<OpcaoDeImagem>? Opcoes { get; set; }
+
+    private bool menuAberto;
+
+    private async Task ClicarAsync()
+    {
+        if (Opcoes is { Count: > 0 })
+        {
+            erro = null;
+            menuAberto = true;
+            return;
+        }
+        await PrepararAsync(MontarVarios, Montar);
+    }
+
+    private async Task EscolherAsync(OpcaoDeImagem op)
+    {
+        menuAberto = false;
+        if (op.Executar is not null)
+        {
+            preparando = true;
+            try { await op.Executar(); }
+            finally { preparando = false; }
+            return;
+        }
+        await PrepararAsync(op.Montar, null);
+    }
 
     private IJSObjectReference? modulo;
     private bool preparando;
     private string? previa;   // o link da imagem pronta (blob:)
+    private List<string> previas = new();   // com várias imagens, os links de todas
+    private ElementReference trilho, bolinhas;
+    private bool ligar;
     private string? erro;
     private string? aviso;
 
-    private async Task PrepararAsync()
+    private async Task PrepararAsync(Func<Task<IReadOnlyList<CartaoCompartilhado?>>>? montarVarios, Func<Task<CartaoCompartilhado?>>? montar)
     {
         erro = null;
         aviso = null;
         preparando = true;
         try
         {
-            var cartao = await Montar();
+            if (montarVarios is not null)
+            {
+                var cartoes = (await montarVarios()).OfType<CartaoCompartilhado>().ToList();
+                if (cartoes.Count == 0)
+                {
+                    erro = "Ainda não tem nada para compartilhar aqui.";
+                    return;
+                }
+                modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
+                previas = (await modulo.InvokeAsync<string[]>("prepararVarios", cartoes)).ToList();
+                previa = previas[0];
+                ligar = previas.Count > 1;
+                return;
+            }
+            var cartao = montar is null ? null : await montar();
             if (cartao is null)
             {
                 erro = "Ainda não tem nada para compartilhar aqui.";
                 return;
             }
             modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
+            previas = new();
             previa = await modulo.InvokeAsync<string>("preparar", cartao);
         }
         catch (JSException)
@@ -95,6 +200,13 @@
         {
             preparando = false;
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primeira)
+    {
+        if (!ligar || modulo is null) return;
+        ligar = false;
+        await modulo.InvokeVoidAsync("ligarCarrossel", trilho, bolinhas);
     }
 
     // Sem nenhum "await" antes do JavaScript: o compartilhar precisa sair colado no toque.
@@ -112,6 +224,7 @@
     private async Task FecharAsync()
     {
         previa = null;
+        previas = new();
         aviso = null;
         if (modulo is not null)
             await modulo.InvokeVoidAsync("descartar");

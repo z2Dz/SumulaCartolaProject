@@ -26,7 +26,7 @@
     Cada mudança já grava sozinha na súmula (AutoSalvar).
 *@
 
-<PageTitle>@(vista == "times" ? "Times" : "Presença") · Cartola dos Amigos</PageTitle>
+<PageTitle>@(vista == "times" ? "Times" : "Presença") · Rivvals by AFC</PageTitle>
 
 <div class="pagina adm pt">
     <a class="adm-voltar" href="admin">‹ Administração</a>
@@ -518,10 +518,10 @@
 
             <div class="cartola-status adm-topo-gap">
                 <div class="cartola-status-info">
-                    <strong>Ativo para o Cartola</strong>
+                    <strong>Ativo para o Rivvals</strong>
                     <small>@(novoAtivo ? "Aparece no mercado para os usuários escalarem." : "Não aparece no mercado para os usuários escalarem.")</small>
                 </div>
-                <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Cartola">
+                <div class="cartola-seg" role="radiogroup" aria-label="Ativo para o Rivvals">
                     <button type="button" role="radio" aria-checked="@novoAtivo" class="@(novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = true">Ativo</button>
                     <button type="button" role="radio" aria-checked="@(!novoAtivo)" class="@(!novoAtivo ? "sel" : "")" @onclick="() => novoAtivo = false">Não ativo</button>
                 </div>

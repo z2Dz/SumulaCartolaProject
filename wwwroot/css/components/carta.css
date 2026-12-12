@@ -223,6 +223,53 @@
     background: #07110D;
 }
 
+.compartilhar-trilho {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    border-radius: 12px;
+    overscroll-behavior-x: contain;
+}
+
+    .compartilhar-trilho::-webkit-scrollbar {
+        display: none;
+    }
+
+    .compartilhar-trilho > .compartilhar-previa {
+        flex: 0 0 100%;
+        scroll-snap-align: center;
+    }
+
+.compartilhar-bolinhas {
+    display: flex;
+    justify-content: center;
+    gap: .45rem;
+    margin-top: .6rem;
+}
+
+    .compartilhar-bolinhas > span {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .25);
+        cursor: pointer;
+        transition: background .15s, width .15s;
+    }
+
+        .compartilhar-bolinhas > span.ligada {
+            width: 20px;
+            border-radius: 4px;
+            background: var(--acento);
+        }
+
+.compartilhar-dica {
+    margin: .35rem 0 0;
+    text-align: center;
+    font-size: .8rem;
+    opacity: .65;
+}
+
 .compartilhar-aviso {
     margin: .7rem 0 0;
     padding: .5rem .7rem;
@@ -240,6 +287,50 @@
 
     .compartilhar-botoes > * {
         flex: 1;
+    }
+
+/* a lista do botão com várias imagens (BotaoCompartilhar com Opcoes) */
+.compartilhar-opcoes {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    margin-top: .4rem;
+}
+
+.compartilhar-opcao {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .15rem;
+    width: 100%;
+    padding: .8rem 1rem;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, .1);
+    background: rgba(255, 255, 255, .04);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+
+    .compartilhar-opcao:hover:not(:disabled) {
+        border-color: var(--acento);
+        background: rgba(25, 201, 138, .08);
+    }
+
+    .compartilhar-opcao:disabled {
+        opacity: .45;
+        cursor: default;
+    }
+
+    .compartilhar-opcao strong {
+        font-size: 1rem;
+    }
+
+    .compartilhar-opcao small {
+        font-size: .8rem;
+        opacity: .65;
     }
 
 /* uma fileira de botões de compartilhar (pílulas), à direita */

@@ -92,6 +92,7 @@ public record AtletaEscalavel(
     string Id, string Nome, IReadOnlyList<PosicaoCampo> Posicoes,
     decimal Valor = 8m, decimal Media = 0m, decimal? UltimaPontuacao = null, int Jogos = 0, string? FotoUrl = null,
     decimal? ValorAntesUltimo = null,
-    decimal? PontosTecnico = null);   // pontos quando escalado como técnico (média do time; 0 se ele jogou a partida)
+    decimal? PontosTecnico = null,   // pontos quando escalado como técnico (média do time; 0 se ele jogou a partida)
+    IReadOnlyDictionary<string, decimal>? VariacaoPorPartida = null);   // quanto o preço mudou em cada partida (id da partida), para o patrimônio
 
 public record SlotRef(PosicaoCampo Pos, int Indice);

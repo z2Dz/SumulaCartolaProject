@@ -131,6 +131,7 @@
         outline-offset: 2px;
     }
 
+    .rk-filtro optgroup,
     .rk-filtro option {
         background: var(--cartao);
         color: var(--texto);

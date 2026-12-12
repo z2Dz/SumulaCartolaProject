@@ -7,6 +7,8 @@
 @inject ServicoPerfil Perfis
 @inject NavigationManager Nav
 @inject ServicoEstatisticas Estatisticas
+@inject ServicoPatrimonio Patrimonios
+@inject ServicoAutenticacao Autenticacao
 
 @*
     O INÍCIO, mesclado com o do Rivvals:
@@ -22,7 +24,7 @@
     Cada parte carrega sozinha: se uma falhar (ou faltar migração), as outras continuam.
 *@
 
-<PageTitle>Início · Cartola dos Amigos</PageTitle>
+<PageTitle>Início · Rivvals by AFC</PageTitle>
 
 <div class="pagina home home-fundo-@Clube.FundoHome">
     @* ===== faixa da rodada (do Rivvals): o que fazer agora ===== *@
@@ -58,7 +60,7 @@
                             Estrelas="@(Torc >= Torcida.MinCoroa ? Clube.Estrelas : 0)" Dourado="@(Torc >= Torcida.MinDourado)" />
                     <div class="ini-time-quem">
                         <strong>@(Provedor.Perfil?.NomeTime ?? "Meu time")</strong>
-                        <span class="suave">Patrimônio @Formato.Moeda(patrimonio) <span class="home-var @ClasseVariacao">@TextoVariacaoCurto</span></span>
+                        <span class="suave">Patrimônio @Formato.Moeda(patrimonio) <span class="home-var @ClasseVariacao" title="@TextoVariacao">@TextoVariacaoCurto</span></span>
                     </div>
                 </div>
                 <dl class="ini-numeros">
@@ -131,6 +133,9 @@
         </div>
 
         <aside class="ini-col ini-lado">
+            @* ===== Votação pós-jogo (migração 0014): some sozinha quando não tem ===== *@
+            <VotacaoPosJogo />
+
             <div class="ini-par">
                 @* ===== Sua posição ===== *@
                 <article class="cartao ini-tile ini-posicao" aria-label="Sua posição no ranking">
@@ -279,7 +284,7 @@
     private CardsConfig cards = new();
     private decimal? pontos;
     private const decimal MultCapitao = 1.5m;   // o capitão vale ×1,5
-    private decimal patrimonio = Valorizacao.Orcamento;
+    private decimal patrimonio = Patrimonio.Inicial;   // o de verdade (ServicoPatrimonio), o limite para escalar
     private decimal variacao;
     private ResumoTorcida resumo = new();
     private string? avisoTorcida;
@@ -425,6 +430,14 @@
             await tarefaRivvals;
             try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }   // sem a migração 32 a Home continua funcionando
             Montar(salva, elenco);
+            // o patrimônio de verdade (Models/Patrimonio): o de agora e o quanto mudou na sua última rodada
+            try
+            {
+                var meu = ServicoPatrimonio.Do(await Patrimonios.CarregarAsync(elenco), Autenticacao.UsuarioId);
+                patrimonio = meu.Atual;
+                variacao = meu.UltimaVariacao ?? 0;
+            }
+            catch (Exception) { }
         }
         catch (ErroMercadoException ex) { erro = ex.Message; }
         catch (ErroEscalacaoException ex) { erro = ex.Message; }
@@ -451,9 +464,7 @@
     {
         montada = null;
         pontos = null;
-        variacao = 0;
         craque = null;
-        patrimonio = Valorizacao.Orcamento;
         if (salva is null || salva.Slots.Count == 0) return;
 
         var porId = elenco.ToDictionary(a => a.Id);
@@ -474,8 +485,6 @@
                 somaPontos = (somaPontos ?? 0) + valeu;
                 if (craque is null || valeu > craque.Value.Pontos) craque = (a.Nome, valeu);
             }
-            variacao += a.Valor - (a.ValorAntesUltimo ?? a.Valor);
-            patrimonio += a.Valor - s.Valor;     // quanto o time valorizou desde que foi salvo
         }
         if (salva.CapitaoId is not null && m.EstaNoCampo(salva.CapitaoId)) m.AlternarCapitao(salva.CapitaoId);
 
@@ -486,7 +495,7 @@
     private string ClasseVariacao => variacao > 0 ? "sobe" : variacao < 0 ? "desce" : "igual";
 
     private string TextoVariacao =>
-        variacao > 0 ? "▲ Valorizou " + Formato.Moeda(variacao) + " na rodada"
-        : variacao < 0 ? "▼ Desvalorizou " + Formato.Moeda(-variacao) + " na rodada"
+        variacao > 0 ? "▲ Valorizou " + Formato.Moeda(variacao) + " na última rodada"
+        : variacao < 0 ? "▼ Desvalorizou " + Formato.Moeda(-variacao) + " na última rodada"
         : "Sem variação na rodada";
 }

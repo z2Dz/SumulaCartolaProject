@@ -1,15 +1,19 @@
 @page "/admin/cartola"
 @attribute [Authorize(Roles = "admin")]
 @inject ServicoSumula Servico
+@inject ServicoTorcida Torcidas
+@inject ServicoMercado Mercado
+@inject ServicoEstatisticas Estatisticas
+@inject ServicoVotacao Votacao
 @inject IJSRuntime Js
 
-<PageTitle>Admin Cartola · Cartola dos Amigos</PageTitle>
+<PageTitle>Admin Rivvals · Rivvals by AFC</PageTitle>
 
 <div class="pagina adm adm2">
     <header class="adm2-topo">
         <span class="adm2-hex"><IconeUi Nome="engrenagem" Tamanho="30" /></span>
         <div>
-            <h1>Admin · Cartola</h1>
+            <h1>Admin · Rivvals</h1>
             <a class="adm2-sub" href="admin">‹ Painel do admin</a>
             <span class="adm2-traco"></span>
         </div>
@@ -23,6 +27,16 @@
     {
         <p class="adm-ok">@aviso</p>
     }
+
+    @* Recalcular pontos (migração 0013): o app não recalcula mais a cada abertura do Ranking; o banco recalcula
+       ao finalizar a partida. Use isto se algo ficou errado (ex.: mudou a posição de um atleta depois do jogo). *@
+    <div class="adm2-vidro adm2-recalcular">
+        <p class="adm-dica">Os pontos e a torcida de todos os times são recalculados sozinhos quando você finaliza (ou reabre e finaliza) uma partida. Se mudou algo depois disso, como a posição de um atleta, recalcule aqui.</p>
+        <button type="button" class="adm2-btn" disabled="@ocupado" @onclick="Recalcular">@(recalculando ? "Recalculando…" : "Recalcular pontos")</button>
+    </div>
+
+    @* As categorias da votação pós-jogo (migração 0014) *@
+    <ConfigVotacao />
 
     @if (!criando)
     {
@@ -133,7 +147,26 @@
     private DateTime novaData = DateTime.Now.Date.AddHours(19);
     private int? novaRodada;
     private string? erro, aviso;
-    private bool carregando = true, criando, ocupado;
+    private bool carregando = true, criando, ocupado, recalculando;
+
+    // O que o app guarda por uns minutos (elenco, rodada, ranking, estatísticas) fica velho depois disto: esquece
+    private void EsquecerGuardados()
+    {
+        Mercado.EsquecerGuardados();
+        Torcidas.EsquecerGuardados();
+        Votacao.EsquecerGuardados();
+        Estatisticas.EsquecerGuardadas();
+    }
+
+    private async Task Recalcular()
+    {
+        if (!await Js.InvokeAsync<bool>("confirm", "Recalcular os pontos de todas as partidas e a torcida de todos os times? Pode levar alguns segundos."))
+            return;
+        erro = aviso = null; ocupado = recalculando = true;
+        try { aviso = await Torcidas.RecalcularTudoAsync(); EsquecerGuardados(); }
+        catch (ErroTorcidaException ex) { erro = ex.Message; }
+        finally { ocupado = recalculando = false; }
+    }
 
     protected override async Task OnInitializedAsync() => await Recarregar();
 
@@ -180,6 +213,7 @@
         try
         {
             await Servico.FinalizarPartidaAsync(p.Id);
+            EsquecerGuardados();
             aviso = "Partida finalizada.";
             await Recarregar();
         }
@@ -196,6 +230,7 @@
         try
         {
             await Servico.ReabrirPartidaAsync(p.Id);
+            EsquecerGuardados();
             aviso = "Partida reaberta.";
             await Recarregar();
         }

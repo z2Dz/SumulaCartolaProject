@@ -3,10 +3,13 @@
 @inject ServicoMercado Mercado
 @inject ServicoEscalacao Escalacoes
 @inject ServicoTorcida Torcidas
+@inject ServicoPatrimonio Patrimonios
+@inject ServicoAutenticacao Autenticacao
 @inject ProvedorEstadoAutenticacao Provedor
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
-<PageTitle>Escalar · Cartola dos Amigos</PageTitle>
+<PageTitle>Escalar · Rivvals by AFC</PageTitle>
 
 <div class="pagina escalar">
     @* ===== resumo em ladrilhos (como a Panela do Rivvals) =====
@@ -22,6 +25,7 @@
             <div class="pn-ladrilho">
                 <span class="pn-rotulo">Você ainda tem</span>
                 <strong class="pn-numero pn-dinheiro @(Restante < 0 ? "estourou" : "")">@Formato.Moeda(Restante)</strong>
+                <span class="pn-sub">de @Formato.Moeda(meuPatrimonio.Atual) @VariacaoDoPatrimonio</span>
             </div>
             <div class="pn-ladrilho">
                 <span class="pn-rotulo">Preço do time</span>
@@ -36,35 +40,48 @@
                 <strong class="pn-numero pn-caixa-alta">Fechado</strong>
             </div>
             <div class="pn-ladrilho">
-                <span class="pn-rotulo">Preço do time</span>
-                <strong class="pn-numero">@Formato.Moeda(Gasto)</strong>
+                <span class="pn-rotulo">Patrimônio</span>
+                <strong class="pn-numero pn-dinheiro">@Formato.Moeda(meuPatrimonio.Atual)</strong>
+                <span class="pn-sub">time @Formato.Moeda(Gasto) @VariacaoDoPatrimonio</span>
             </div>
             <div class="pn-ladrilho">
                 <span class="pn-rotulo">Pontos</span>
-                <strong class="pn-numero pn-pontos">@TotalPontos</strong>
+                <strong class="pn-numero pn-pontos">@TotalPontos pts</strong>
             </div>
         }
     </section>
 
     <header class="esc-topo">
-        <div class="esc-barra">
-            <span class="pn-rotulo pn-rotulo-esquema">Esquema</span>
-            <label class="esc-select" aria-label="Esquema tático">
-                <select value="@escalacao.Tatica.Nome" @onchange="AoMudarTatica" disabled="@(!mercadoAberto)">
-                    @foreach (var t in Tatica.Todas)
-                    {
-                        <option value="@t.Nome">@t.Nome</option>
-                    }
-                </select>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9L12 15L18 9" /></svg>
-            </label>
+        @* A barra como a do Rivvals (11/12/2026): "Esquema" solto (com o mercado aberto, a caixinha de
+           escolher; fechado, só o texto), "Campo | Lista" em texto e, discretos, o "?" e o personalizar. *@
+        <div class="esc-barra pn-barra">
+            @if (mercadoAberto)
+            {
+                <label class="pn-esquema">
+                    <span class="pn-rotulo">Esquema</span>
+                    <select value="@escalacao.Tatica.Nome" @onchange="AoMudarTatica" aria-label="Esquema tático">
+                        @foreach (var t in Tatica.Todas)
+                        {
+                            <option value="@t.Nome">@t.Nome</option>
+                        }
+                    </select>
+                </label>
+            }
+            else
+            {
+                <span class="pn-esquema"><span class="pn-rotulo">Esquema</span> <strong>@escalacao.Tatica.Nome</strong></span>
+            }
             <span class="esc-espaco"></span>
-            <button type="button" class="esc-vista @(!verLista ? "ativa" : "")" title="Ver no campo" aria-label="Ver no campo" aria-pressed="@(!verLista)" @onclick="() => verLista = false">
-                <IconeUi Nome="campo" Tamanho="24" />
-            </button>
-            <button type="button" class="esc-vista @(verLista ? "ativa" : "")" title="Ver em lista" aria-label="Ver em lista" aria-pressed="@verLista" @onclick="() => { verLista = true; slot = null; }">
-                <IconeUi Nome="prancheta" Tamanho="24" />
-            </button>
+            @* Compartilhar (Services/CartoesDoApp): só com o MERCADO FECHADO, só o ícone, à esquerda do "Campo".
+               A prévia traz a pontuação e a escalação; a pessoa arrasta para os lados para trocar de imagem. *@
+            @if (!carregando && !mercadoAberto && escalacao.Preenchidos > 0)
+            {
+                <BotaoCompartilhar MontarVarios="CartoesParaCompartilharAsync" Texto="Compartilhar" SoIcone="true" Classe="pn-compartilhar" />
+            }
+            <div class="pn-vistas" role="group" aria-label="Ver a escalação">
+                <button type="button" class="pn-vista @(!verLista ? "ligada" : "")" aria-pressed="@(!verLista)" @onclick="() => verLista = false">Campo</button>
+                <button type="button" class="pn-vista @(verLista ? "ligada" : "")" aria-pressed="@verLista" @onclick="() => { verLista = true; slot = null; }">Lista</button>
+            </div>
             <button type="button" class="esc-vista esc-ajuda-btn" title="Como o valor dos atletas muda?" aria-label="Como o valor dos atletas muda?" @onclick="() => mostrarRegras = true">
                 <span aria-hidden="true">?</span>
             </button>
@@ -83,17 +100,6 @@
         </div>
     </header>
 
-    @* Compartilhar (os geradores do Rivvals, Services/CartoesDoApp): a escalação no campo e, com o mercado fechado, a pontuação. *@
-    @if (!carregando && escalacao.Preenchidos > 0)
-    {
-        <div class="compartilhar-linha">
-            <BotaoCompartilhar Montar="CartaoDaEscalacaoAsync" Texto="Compartilhar escalação" Compacto="true" />
-            @if (!mercadoAberto)
-            {
-                <BotaoCompartilhar Montar="CartaoDaPontuacaoAsync" Texto="Pontuação" Compacto="true" />
-            }
-        </div>
-    }
 
     <div class="escalar-grade">
         <div class="escalar-campo @(verLista ? "com-lista" : "")">
@@ -107,10 +113,21 @@
                 <p class="pn-motivo ok">Capitão: <strong>@CapitaoNome</strong> · vale ×1,5</p>
             }
 
+            @* A dica do toque duplo (11/12/2026): só na primeira vez, com o mercado aberto e alguém escalado.
+               Some no ✕ ou quando a pessoa faz um capitão com dois toques (fica guardado no localStorage). *@
+            @if (mostrarDicaCapitao && mercadoAberto && !carregando && escalacao.Preenchidos > 0)
+            {
+                <div class="pn-dica-capitao" role="note">
+                    <span class="faixa-c" aria-hidden="true">C 1,5x</span>
+                    <span>Toque <strong>2x</strong> num atleta do campo para fazer dele o capitão</span>
+                    <button type="button" aria-label="Fechar a dica" @onclick="FecharDicaCapitao">✕</button>
+                </div>
+            }
+
             @if (Restante < 0)
             {
                 <div class="erro" role="alert">
-                    O time passou @Formato.Moeda(-Restante) do orçamento. Troque ou remova atletas.
+                    O time passou @Formato.Moeda(-Restante) do seu patrimônio. Troque ou remova atletas.
                 </div>
             }
 
@@ -245,6 +262,7 @@
                        EhCapitao="Atual is not null && Atual.Id == escalacao.CapitaoId"
                        Restante="Restante"
                        Disponiveis="Disponiveis"
+                       Presentes="presentes"
                        OnFechar="Fechar"
                        OnEscolher="Escolher"
                        OnRemover="Remover"
@@ -260,9 +278,14 @@
             </div>
             <div class="regras-modal-corpo">
                 <p>
-                    Você tem <strong>@Formato.Moeda(Valorizacao.Orcamento)</strong> para montar o time.
                     Depois de cada rodada, quem faz mais pontos que a própria média por jogo valoriza;
                     quem faz menos desvaloriza; quem faz exatamente a média não muda.
+                </p>
+                <p>
+                    O seu <strong>patrimônio</strong> é o quanto você tem para montar o time. Ele começa em
+                    <strong>@Formato.Moeda(Patrimonio.Inicial)</strong> e, depois de cada rodada, soma o quanto os atletas
+                    que você escalou valorizaram (ou desvalorizaram) nela. Fica sempre entre
+                    @Formato.Moeda(Patrimonio.Minimo) e @Formato.Moeda(Patrimonio.Maximo). O técnico não conta.
                 </p>
                 <p>
                     A variação é de <strong>@Formato.Moeda(Valorizacao.ReaisPorPonto)</strong> por ponto de diferença,
@@ -286,7 +309,7 @@
                     {
                         <li><strong>@r.Nome:</strong> @RegrasPontuacao.ComSinal(r.Pontos)@(r.Detalhe is null ? "" : $" ({r.Detalhe})").</li>
                     }
-                    <li><strong>Capitão:</strong> os pontos dele valem ×1,5.</li>
+                    <li><strong>Capitão:</strong> os pontos dele valem ×1,5. Toque 2x num atleta do campo para escolher.</li>
                 </ul>
                 <a class="regras-link-todas" href="regras">Ver todas as regras →</a>
             </div>
@@ -343,11 +366,11 @@
         get
         {
             if (carregando || salvando) return null;
-            if (!mercadoAberto) return "Mercado fechado: a escalação é só para consulta.";
+            if (!mercadoAberto) return null;
             var faltam = escalacao.TotalVagas - escalacao.Preenchidos;
             if (faltam > 0) return faltam == 1 ? "Falta 1 atleta" : $"Faltam {faltam} atletas";
-            if (Restante < 0) return $"O time passou {Formato.Moeda(-Restante)} do orçamento: troque ou remova atletas";
-            if (!TemCapitao) return "Escolha o capitão: toque num atleta escalado";
+            if (Restante < 0) return $"O time passou {Formato.Moeda(-Restante)} do seu patrimônio: troque ou remova atletas";
+            if (!TemCapitao) return "Escolha o capitão: toque 2x num atleta do campo";
             return null;
         }
     }
@@ -394,12 +417,15 @@
     // ----- as imagens de compartilhar -----
     private string NomeDoTime => Provedor.Perfil?.NomeTime ?? "";
 
-    private Task<CartaoCompartilhado?> CartaoDaEscalacaoAsync() =>
-        Task.FromResult(CartoesDoApp.DaEscalacao(escalacao, mercadoAberto, NomeDoTime, Provedor.Perfil?.Escudo,
-            proxima?.NumeroRodada, proxima?.DataHora));
+    // A pontuação primeiro (é o que se quer mostrar depois do jogo), depois a escalação.
+    private Task<IReadOnlyList<CartaoCompartilhado?>> CartoesParaCompartilharAsync() =>
+        Task.FromResult<IReadOnlyList<CartaoCompartilhado?>>(new[]
+        {
+            CartoesDoApp.DaPontuacao(escalacao, NomeDoTime, null, rodada?.Data),
+            CartoesDoApp.DaEscalacao(escalacao, mercadoAberto, NomeDoTime, Provedor.Perfil?.Escudo,
+                proxima?.NumeroRodada, proxima?.DataHora),
+        });
 
-    private Task<CartaoCompartilhado?> CartaoDaPontuacaoAsync() =>
-        Task.FromResult(CartoesDoApp.DaPontuacao(escalacao, NomeDoTime, null, rodada?.Data));
 
     private bool PodeSalvar => !salvando && !carregando && mercadoAberto
         && escalacao.Preenchidos == escalacao.TotalVagas && TemCapitao && Restante >= 0;
@@ -430,7 +456,12 @@
         try
         {
             var tarefaSalva = BuscarSalvaAsync();
+            var tarefaPresentes = Mercado.PresentesNaProximaAsync();   // presença confirmada na próxima partida
             elenco = await Mercado.ObterElencoAsync();
+            presentes = await tarefaPresentes;
+            // o patrimônio é o limite para escalar (Models/Patrimonio); falha aqui deixa o inicial
+            try { meuPatrimonio = ServicoPatrimonio.Do(await Patrimonios.CarregarAsync(elenco), Autenticacao.UsuarioId); }
+            catch (Exception) { }
             var salva = await tarefaSalva;
             if (salva is not null && escalacao.Preenchidos == 0) AplicarSalva(salva);
         }
@@ -481,8 +512,21 @@
     }
 
     private decimal Gasto => escalacao.EmCampo().Sum(a => a.Valor);
-    private decimal Restante => Valorizacao.Orcamento - Gasto;
-    private int PercentualGasto => (int)Math.Clamp(Gasto / Valorizacao.Orcamento * 100, 0, 100);
+    private Patrimonio.Resumo meuPatrimonio = Patrimonio.Resumo.Novo;
+    private HashSet<string>? presentes;   // null = sem a informação (o seletor esconde o símbolo e o filtro)
+    private decimal Restante => meuPatrimonio.Atual - Gasto;
+    private int PercentualGasto => (int)Math.Clamp(Gasto / Math.Max(1m, meuPatrimonio.Atual) * 100, 0, 100);
+
+    // "▲ R$ 1,20" / "▼ R$ 0,80": o quanto o patrimônio mudou na última rodada que contou para você
+    private RenderFragment VariacaoDoPatrimonio => __b =>
+    {
+        if (meuPatrimonio.UltimaVariacao is not { } v || v == 0) return;
+        __b.OpenElement(0, "span");
+        __b.AddAttribute(1, "class", v > 0 ? "pn-variacao subiu" : "pn-variacao caiu");
+        __b.AddAttribute(2, "title", (v > 0 ? "Valorizou " : "Desvalorizou ") + Formato.Moeda(Math.Abs(v)) + " na última rodada");
+        __b.AddContent(3, (v > 0 ? "▲ " : "▼ ") + Formato.Moeda(Math.Abs(v)));
+        __b.CloseElement();
+    };
 
     private string? CapitaoNome => escalacao.EmCampo().FirstOrDefault(a => a.Id == escalacao.CapitaoId)?.Nome;
 
@@ -528,9 +572,43 @@
         finally { carregandoRodada = false; }
     }
 
+    // ----- toque duplo no atleta do campo = capitão (11/12/2026) -----
+    // O 1º toque espera um instante antes de abrir a vaga: se vier um 2º toque no mesmo atleta, ele vira
+    // capitão (ou deixa de ser) e a vaga nem abre. O técnico não pode ser capitão: abre direto.
+    private const int JanelaToqueDuploMs = 320;
+    private SlotRef? toqueSlot;
+    private DateTime toqueEm;
+    private int toques;
+    private bool mostrarDicaCapitao;
+    private const string ChaveDicaCapitao = "dica-capitao-2x";
+
     private async Task AbrirSlot(SlotRef s)
     {
-        if (mercadoAberto) { slot = s; return; }
+        if (mercadoAberto)
+        {
+            var atleta = escalacao.Obter(s.Pos, s.Indice);
+            if (atleta is null || s.Pos == PosicaoCampo.Tecnico) { slot = s; return; }
+
+            var agora = DateTime.UtcNow;
+            if (toqueSlot == s && (agora - toqueEm).TotalMilliseconds < JanelaToqueDuploMs)
+            {
+                toques++;
+                toqueSlot = null;
+                slot = null;
+                escalacao.AlternarCapitao(atleta.Id);
+                if (mostrarDicaCapitao) await FecharDicaCapitao();
+                return;
+            }
+
+            toqueSlot = s;
+            toqueEm = agora;
+            var este = ++toques;
+            await Task.Delay(JanelaToqueDuploMs);
+            if (este != toques || toqueSlot != s) return;   // veio o 2º toque (ou outro atleta)
+            toqueSlot = null;
+            slot = s;
+            return;
+        }
 
         var a = escalacao.Obter(s.Pos, s.Indice);
         if (a is null) return;
@@ -551,6 +629,27 @@
         finally { if (extratoSlot == s) carregandoExtrato = false; }
     }
     private void Fechar() => slot = null;
+
+    private async Task FecharDicaCapitao()
+    {
+        mostrarDicaCapitao = false;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", ChaveDicaCapitao, "1"); }
+        catch (JSException) { }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primeira)
+    {
+        if (!primeira) return;
+        try
+        {
+            if (await JS.InvokeAsync<string?>("localStorage.getItem", ChaveDicaCapitao) != "1")
+            {
+                mostrarDicaCapitao = true;
+                StateHasChanged();
+            }
+        }
+        catch (JSException) { }
+    }
 
     private void Escolher(AtletaEscalavel a)
     {

@@ -1058,3 +1058,193 @@
 .ficha-sumula-cab .ficha-compartilhar {
     margin-left: auto;
 }
+
+/* ----- A história no topo da ficha (cartão com o ícone em verde) ----- */
+.ficha-historia {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    margin: 0 0 .8rem;
+    padding: .75rem 1rem;
+    border: 1px solid rgba(25, 201, 138, .35);
+    border-radius: 14px;
+    background: rgba(25, 201, 138, .06);
+    color: #e6edf3;
+    font-size: .95rem;
+    font-weight: 600;
+}
+
+    .ficha-historia svg { flex: none; color: var(--acento); }
+    .ficha-historia strong { color: var(--acento); font-weight: 800; }
+
+/* ----- Embaixo dos quadrados: "no Vermelho · no Amarelo - V · E · D" ----- */
+.ficha-times {
+    margin: .6rem 0 .8rem;
+    padding: .75rem 1rem;
+    border: 1px solid var(--est-borda);
+    border-radius: 14px;
+    background: var(--est-vidro);
+    color: var(--suave);
+    font-size: .95rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+    .ficha-times .t-v { color: #ff6b6b; }
+    .ficha-times .t-a { color: #ffd24a; }
+    .ficha-times .bom { color: var(--acento); font-weight: 800; }
+    .ficha-times .emp { color: #e6edf3; font-weight: 800; }
+    .ficha-times .ruim { color: #ef5350; font-weight: 800; }
+
+/* ----- Lances com "Comparar com": a barra amarela do outro atleta embaixo da dele ----- */
+.ficha-lances li.comparando { row-gap: .3rem; }
+
+.lance-outro-nome {
+    padding-left: 1.75rem;
+    color: #ffd24a;
+    font-size: .76rem;
+    font-weight: 600;
+}
+
+.ficha-lances li .lance-outro { color: #ffd24a; }
+.ficha-lances li .lance-total.lance-outro { font-weight: 700; }
+
+.ficha-lances li .lance-barra-outro { height: 6px; }
+    .ficha-lances li .lance-barra-outro span { background: #ffd24a; opacity: .85; }
+    .ficha-lances li .lance-barra-outro i { background: #fff3c4; }
+
+/* ----- Aba Jogos: súmulas de papel e a marca de onde começou o Cartola ----- */
+.est-cartao.papel .est-jogo-topo strong { color: var(--suave); }
+
+.est-marco {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .15rem;
+    margin: .6rem 0;
+    padding: .7rem 1rem;
+    border: 1px dashed rgba(25, 201, 138, .5);
+    border-radius: 14px;
+    background: rgba(25, 201, 138, .06);
+    text-align: center;
+    list-style: none;
+}
+
+    .est-marco-titulo {
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        color: var(--acento);
+        font-weight: 800;
+    }
+
+    .est-marco small { color: var(--suave); font-size: .75rem; }
+
+/* ----- O "?" ao lado das abas e as regras de cálculo ----- */
+.est-abas-ajuda {
+    display: flex;
+    align-items: center;
+    padding-left: .4rem;
+}
+
+.est-regras {
+    position: relative;
+    margin: 0 0 1rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--est-borda);
+    border-radius: 14px;
+    background: var(--est-vidro);
+    font-size: .88rem;
+    line-height: 1.55;
+}
+
+    .est-regras h2 { margin: 0 2rem .4rem 0; font-size: 1.05rem; }
+    .est-regras h3 { margin: 1rem 0 .3rem; font-size: .8rem; color: var(--acento); text-transform: uppercase; letter-spacing: .04em; }
+    .est-regras p { margin: .3rem 0; }
+    .est-regras ul, .est-regras ol { margin: .2rem 0; padding-left: 1.1rem; }
+    .est-regras li { margin: .2rem 0; }
+
+.est-regras-fechar {
+    position: absolute;
+    top: .5rem;
+    right: .6rem;
+    border: 0;
+    background: none;
+    color: var(--suave);
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.est-regras-formula {
+    padding: .4rem .6rem;
+    border-radius: 8px;
+    background: rgba(25, 201, 138, .08);
+    font-weight: 700;
+    text-align: center;
+}
+
+.est-regras ul.est-regras-pesos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: .25rem .8rem;
+    padding: 0;
+    list-style: none;
+}
+
+    .est-regras-pesos li { display: flex; justify-content: space-between; gap: .5rem; margin: 0; }
+    .est-regras-pesos span { display: inline-flex; align-items: center; gap: .35rem; }
+    .est-regras-pesos .bom { color: var(--acento); }
+    .est-regras-pesos .ruim { color: #ef5350; }
+
+.est-regras .f {
+    display: inline-block;
+    width: 1rem;
+    border-radius: 3px;
+    font-size: .7rem;
+    font-weight: 800;
+    text-align: center;
+}
+
+    .est-regras .f.v { background: #19c98a; color: #04342c; }
+    .est-regras .f.e { background: #5f6b66; color: #e6edf3; }
+    .est-regras .f.d { background: #e5484d; color: #fff; }
+
+/* as cores da nota (as mesmas da tabela, em Componentes/ArtilhariaHistorica) */
+.est-regras-cores .nota-t { display: inline-block; min-width: 2.4rem; padding: .1rem .3rem; border-radius: 6px; font-weight: 800; font-size: .78rem; text-align: center; }
+.est-regras-cores .n9 { background: #2f6fd1; color: #fff; }
+.est-regras-cores .n8 { background: #19a974; color: #04342c; }
+.est-regras-cores .n7 { background: #7cbf3a; color: #173404; }
+.est-regras-cores .n65 { background: #e0c326; color: #412402; }
+.est-regras-cores .n6 { background: #e08a26; color: #412402; }
+.est-regras-cores .n5 { background: #e5484d; color: #fff; }
+
+.est-abas .est-abas-ajuda .ficha-ajuda {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid rgba(255,255,255,.25);
+    border-radius: 50%;
+    font-size: .8rem;
+    letter-spacing: 0;
+    color: var(--suave);
+}
+
+    .est-abas .est-abas-ajuda .ficha-ajuda:hover,
+    .est-abas .est-abas-ajuda .ficha-ajuda.on {
+        color: var(--acento);
+        border-color: var(--acento);
+    }
+
+/* o "?" fica no canto direito da linha das abas (no computador, a linha ocupa a largura toda) */
+.est-abas .est-abas-ajuda {
+    justify-content: flex-end;
+    padding: 0 .2rem 0 0;
+}
+
+@media (min-width: 900px) {
+    .pagina.est.larga .est-abas {
+        max-width: none;
+        grid-template-columns: 280px 280px 1fr;
+    }
+}

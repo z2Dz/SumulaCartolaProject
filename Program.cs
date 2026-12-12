@@ -46,6 +46,8 @@ builder.Services.AddScoped<ServicoHistorico>();
 builder.Services.AddScoped<ServicoTemporada>();
 builder.Services.AddScoped<ServicoZoomFoto>();
 builder.Services.AddScoped<ServicoEstatisticas>();
+builder.Services.AddScoped<ServicoPatrimonio>();
+builder.Services.AddScoped<ServicoVotacao>();
 
 var host = builder.Build();
 

@@ -1,8 +1,8 @@
-namespace SumulaCartolaProject.Models;
+﻿namespace SumulaCartolaProject.Models;
 
 /// <summary>
 /// O CARTÃO para compartilhar no WhatsApp (trazido do Rivvals, 11/12/2026): os dados de uma imagem
-/// 1080 x 1350 com os times, o resultado de um jogo, um ranking ou a escalação no campo.
+/// 1080 x 1920 (status e story) com os times, o resultado de um jogo, um ranking ou a escalação no campo.
 /// Quem desenha é o wwwroot/js/cartao.js; quem mostra o botão, a prévia e o "Enviar" é o
 /// Componentes/BotaoCompartilhar. Cada tela monta o seu cartão com o que já tem carregado (nada novo no banco).
 /// Os nomes das propriedades viram camelCase no JavaScript (tipo, titulo...).
@@ -10,7 +10,7 @@ namespace SumulaCartolaProject.Models;
 /// <param name="Tipo">"times", "resultado", "ranking" ou "escalacao" (o desenho do meio).</param>
 /// <param name="Titulo">A linha grande ("Times de hoje", "Resultado", "Ranking").</param>
 /// <param name="Subtitulo">Na pílula do topo à direita ("sáb, 14/11 · Rodada 9").</param>
-/// <param name="Grupo">Embaixo do título, em verde (o nome do time ou "Cartola dos Amigos").</param>
+/// <param name="Grupo">Embaixo do título, em verde (o nome do time ou "Rivvals by AFC").</param>
 /// <param name="Texto">A mensagem que vai junto com a imagem no WhatsApp.</param>
 /// <param name="Arquivo">O nome do arquivo da imagem ("afc-times.png").</param>
 public sealed record CartaoCompartilhado(
@@ -27,15 +27,22 @@ public sealed record CartaoCompartilhado(
     string? Destaque = null,
     List<NumeroNoCartao>? Numeros = null,
     List<DestaqueNoCartao>? Destaques = null,
-    CampoNoCartao? Campo = null)
+    CampoNoCartao? Campo = null,
+    AtletaNoCartao? Atleta = null,
+    List<AtletaNoTop3>? Top3 = null,
+    string? Nivel = null)   // a cor da carta do TipoCarta: "ouro", "prata", "bronze" ou "verde"
 {
     public const string TipoTimes = "times";
     public const string TipoResultado = "resultado";
     public const string TipoRanking = "ranking";
     public const string TipoEscalacao = "escalacao";
+    public const string TipoAtleta = "atleta";
+    public const string TipoTop3 = "top3";
+    /// <summary>O card da rodada de um atleta: uma carta só, no estilo das do Top 3 (Top3[0] e Nivel).</summary>
+    public const string TipoCarta = "carta";
 
     /// <summary>O nome da pelada, embaixo do título quando não há um time.</summary>
-    public const string Pelada = "Cartola dos Amigos";
+    public const string Pelada = "Rivvals by AFC";
 
     /// <summary>O escudo do clube como SVG completo (o JavaScript desenha como figura). Sem escudo: null.</summary>
     public static string? Escudo(EscudoConfig? config) =>
@@ -118,6 +125,15 @@ public sealed record DestaqueNoCartao(string Titulo, string Nome, string Valor, 
 /// <summary>A escalação no campo: as faixas de cima para baixo (ataque, meio, defesa, gol).</summary>
 /// <param name="Escudo">O escudo do dono (SVG), no canto de cada foto.</param>
 /// <param name="Cor1">A moldura do campo na cor do escudo (hex).</param>
+/// <summary>
+/// O cartão de UM ATLETA (tipo "atleta"): a foto no topo, o campo com as posições em que ele joga (à esquerda),
+/// o radar (à direita) e a nota geral.
+/// </summary>
+public sealed record AtletaNoCartao(VagaNoCartao Foto, List<string> Posicoes, List<EixoNoCartao> Radar, string? Nota);
+
+/// <summary>Um eixo do radar: "ATT", "Ataque" e a nota de 0 a 100 (null = sem nota).</summary>
+public sealed record EixoNoCartao(string Sigla, string Nome, int? Valor);
+
 public sealed record CampoNoCartao(List<List<VagaNoCartao>> Faixas, string? Escudo, string? Cor1, string? Cor2);
 
 /// <summary>Uma vaga do campo no cartão. Vazia: só a Sigla ("ZAG").</summary>
@@ -131,3 +147,20 @@ public sealed record VagaNoCartao(
     bool Vazia, string Nome, string? Sigla, string? Etiqueta, string? Sinal, string? Seta, bool Capitao,
     string? Foto, string? Silhueta, string? CorFigura, string? CorFundo, string? Caminho,
     string Inicial, int CorDaInicial, decimal Zoom = 1, int PosicaoX = 0, int PosicaoY = 0, bool Espelhar = false);
+
+/// <summary>
+/// Uma carta do Top 3 da rodada (tipo "top3", o pódio de cartas no estilo da carta do jogador): a pontuação ou a
+/// nota (Valor) e a posição no alto, o escudo do time em que ele jogou, a foto, o nome e os lances da partida.
+/// </summary>
+public sealed record AtletaNoTop3(VagaNoCartao Foto, string Nome, string Posicao, string Valor, string? Escudo, List<LanceNoCartao> Lances);
+
+/// <summary>Um lance na carta do Top 3: "2" / "GOL".</summary>
+public sealed record LanceNoCartao(string Valor, string Rotulo);
+
+/// <summary>
+/// Uma opção do botão de imagens com várias escolhas (BotaoCompartilhar com Opcoes): o botão abre a lista
+/// e a pessoa escolhe qual imagem gerar. Montar = as imagens do cartao.js (prévia com "Enviar");
+/// Executar = outra coisa que a tela faz sozinha (ex.: o card do js/top3.js, que tem a prévia dele).
+/// </summary>
+public sealed record OpcaoDeImagem(string Texto, Func<Task<IReadOnlyList<CartaoCompartilhado?>>>? Montar = null,
+    Func<Task>? Executar = null, bool Desligado = false, string? Dica = null);

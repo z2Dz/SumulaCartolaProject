@@ -5,9 +5,11 @@
 @inject ServicoTorcida Torcidas
 @inject ServicoMercado Mercado
 @inject ServicoEscalacao Escalacoes
+@inject ServicoEstatisticas EstatisticasDoApp
+@inject ServicoPatrimonio Patrimonios
 @inject IJSRuntime JS
 
-<PageTitle>Ranking · Cartola dos Amigos</PageTitle>
+<PageTitle>Ranking · Rivvals by AFC</PageTitle>
 
 <div class="pagina ranking">
     <h1>Ranking</h1>
@@ -16,7 +18,6 @@
         <div class="rk-abas" role="tablist">
             <button type="button" role="tab" class="@(aba == AbaRanking.PontosTime ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.PontosTime)">Pontos Time</button>
             <button type="button" role="tab" class="@(aba == AbaRanking.PontosAtletas ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.PontosAtletas)">Pontos Atletas</button>
-            <button type="button" role="tab" class="@(aba == AbaRanking.Torcida ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.Torcida)">Torcida</button>
             <button type="button" role="tab" class="@(aba == AbaRanking.Tecnicos ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.Tecnicos)">Técnicos</button>
         </div>
 
@@ -31,25 +32,27 @@
                         <option value="@sigla">@NomePosicao(sigla)</option>
                     }
                 </select>
+                @* Ordenar por: pontos, nota ou um lance da súmula (com um lance, só aparece quem fez) *@
+                <select class="rk-filtro" aria-label="Ordenar por" value="@(ordenarPor ?? "")" @onchange="TrocarOrdenacao">
+                    <optgroup label="Pontuação">
+                        <option value="">Pontos</option>
+                        <option value="@OrdemNota">Nota</option>
+                    </optgroup>
+                    @foreach (var grupo in LancesDoFiltro.GroupBy(x => x.Grupo))
+                    {
+                        <optgroup label="@grupo.Key">
+                            @foreach (var l in grupo)
+                            {
+                                <option value="@l.Rotulo">@l.Nome</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
             }
-            @* Um botão só: a prévia traz as duas imagens (pontuação e notas) e a pessoa arrasta para o lado para trocar *@
-            <button type="button" class="rk-top3-btn" disabled="@(gerandoImagem || atletasRodada is null || atletasRodada.Atletas.Count < 3)" @onclick="GerarTop3">
-                @(gerandoTop3 ? "Gerando…" : "Top 3")
-            </button>
-            <button type="button" class="rk-top3-btn" disabled="@(gerandoImagem || atletasRodada is null || atletasRodada.Atletas.Count == 0)" @onclick="GerarTimeDaRodada">
-                @(gerandoTime ? "Gerando…" : "Time da rodada")
-            </button>
         }
 
-        @if (aba == AbaRanking.PontosTime && linhas.FirstOrDefault(x => x.EhVoce) is { } minhaLinha)
-        {
-            <button type="button" class="rk-top3-btn" disabled="@(gerandoImagem || carregando)" @onclick="() => GerarImagemEscalacao(minhaLinha)">
-                @(gerandoEscalacaoId == minhaLinha.Id ? "Gerando…" : "Exportar meu time")
-            </button>
-        }
-
-        @* Compartilhar a lista desta aba (os geradores do Rivvals, Services/CartoesDoApp) *@
-        <BotaoCompartilhar Montar="CartaoDoRankingAsync" Texto="Compartilhar" Compacto="true" Desligado="carregando" />
+        @* Um botão só para as imagens, em todas as abas: abre a lista com as que valem para a aba (OpcoesDeImagem) *@
+        <BotaoCompartilhar Opcoes="OpcoesDeImagem()" Texto="Gerar imagem" Compacto="true" Desligado="carregando" />
 
         @if (rodadas.Count > 0 && aba != AbaRanking.PontosAtletas && aba != AbaRanking.Tecnicos)
         {
@@ -63,20 +66,7 @@
         }
     </div>
 
-    @if (!string.IsNullOrEmpty(erroTop3))
-    {
-        <p class="erro" role="alert">@erroTop3</p>
-    }
 
-    @if (!string.IsNullOrEmpty(erroEscalacao))
-    {
-        <p class="erro" role="alert">@erroEscalacao</p>
-    }
-
-    @if (!string.IsNullOrEmpty(avisoSync))
-    {
-        <p class="erro" role="status">@avisoSync</p>
-    }
 
     @if (carregando)
     {
@@ -102,14 +92,14 @@
         }
         else
         {
-            var listaAtletas = AtletasFiltrados().OrderByDescending(x => x.Pontos).ToList();
+            var listaAtletas = AtletasOrdenados().ToList();
             <div class="rk-rolagem">
                 <p class="suave rk-at-resumo">
-                    Última partida@(atletasRodada.Data is { } d ? " · " + d.ToString("dd/MM") : "") · @listaAtletas.Count @(listaAtletas.Count == 1 ? "atleta" : "atletas")@(filtroPos is null ? "" : " · " + NomePosicao(filtroPos))
+                    Última partida@(atletasRodada.Data is { } d ? " · " + d.ToString("dd/MM") : "") · @listaAtletas.Count @(listaAtletas.Count == 1 ? "atleta" : "atletas")@(filtroPos is null ? "" : " · " + NomePosicao(filtroPos))@(NomeDaOrdem() is { } nomeOrdem ? " · por " + nomeOrdem.ToLowerInvariant() : "")
                 </p>
                 @if (listaAtletas.Count == 0)
                 {
-                    <div class="cartao"><p class="suave">Nenhum atleta dessa posição jogou a última partida.</p></div>
+                    <div class="cartao"><p class="suave">@(LanceSelecionado() is { } lanceSel ? $"Ninguém{(filtroPos is null ? "" : " dessa posição")} teve {lanceSel.Nome.ToLowerInvariant()} na última partida." : "Nenhum atleta dessa posição jogou a última partida.")</p></div>
                 }
                 <ol class="rk-at-lista">
                     @foreach (var a in listaAtletas)
@@ -145,6 +135,10 @@
                                     }
                                 </span>
                                 <div class="rk-at-dir">
+                                    @if (LanceSelecionado() is { } lanceDaLinha)
+                                    {
+                                        <span class="rk-at-lance" title="@lanceDaLinha.Nome">@QtdDoLance(a, lanceDaLinha.Rotulo) @lanceDaLinha.Curto</span>
+                                    }
                                     <span class="rk-at-pos">@a.Posicao</span>
                                     <span class="rk-at-pts @(a.Pontos < 0 ? "neg" : "")">@Fmt2(a.Pontos)</span>
                                 </div>
@@ -178,10 +172,8 @@
                                             <strong class="@(extrato.Total < 0 ? "neg" : "")">@Fmt2(extrato.Total)</strong>
                                         </div>
                                         <div class="rk-ext-acoes" style="margin-top:.85rem;display:flex;flex-direction:column;align-items:center;gap:.4rem">
-                                            @* Um botão só: a prévia traz o card de pontuação e o card com nota (arrasta para o lado para trocar) *@
-                                            <button type="button" class="rk-top3-btn" style="min-height:2.2rem" disabled="@(gerandoCardId is not null)" @onclick="() => GerarCard(a)">
-                                                @(gerandoCardId == a.Id ? "Gerando…" : "Gerar card")
-                                            </button>
+                                            @* Um botão só: abre as opções (o card da rodada e o card do atleta, o mesmo do Compartilhar da tela Gols) *@
+                                            <BotaoCompartilhar Opcoes="OpcoesDoCard(a)" Texto="Gerar card" Compacto="true" Desligado="@(gerandoCardId is not null)" />
                                             @if (!string.IsNullOrEmpty(erroCard) && erroCardId == a.Id)
                                             {
                                                 <p class="erro" role="alert">@erroCard</p>
@@ -339,11 +331,21 @@
                                 }
                             </strong>
                             <small class="suave">@@@l.NomeUsuario@(string.IsNullOrWhiteSpace(l.Apelido) ? "" : " · Torcida " + l.Apelido)</small>
+                            @if (patrimonios is not null)
+                            {
+                                var pt = ServicoPatrimonio.Do(patrimonios, l.Id);
+                                <small class="rk-patrimonio">Patrimônio <strong>@Formato.Moeda(pt.Atual)</strong>
+                                    @if (pt.UltimaVariacao is { } vp && vp != 0)
+                                    {
+                                        <span class="@(vp > 0 ? "subiu" : "caiu")" title="@(vp > 0 ? "Valorizou" : "Desvalorizou") na última rodada">@(vp > 0 ? "▲" : "▼") @Formato.Moeda(Math.Abs(vp))</span>
+                                    }
+                                </small>
+                            }
                         </div>
-                        <div class="rk-num @(porTorcida ? "" : "principal")">
+                        <div class="rk-num principal">
                             <strong>@Formato.Pontos(l.Pontos)</strong><small>pts · @(rodadaSel is null ? l.Rodadas + " rod." : "rodada " + rodadaSel)</small>
                         </div>
-                        <div class="rk-num @(porTorcida ? "principal" : "")">
+                        <div class="rk-num">
                             <strong>@Torcida.Fmt(l.Torcida)</strong><small>torcida · nv @Torcida.Numero(l.Torcida)</small>
                         </div>
                     </div>
@@ -400,9 +402,9 @@
                                     </div>
                                 }
                                 <div class="rk-esc-acoes">
-                                    <button type="button" class="rk-top3-btn" disabled="@gerandoImagem" @onclick="() => GerarImagemEscalacao(l)" @onclick:stopPropagation="true">
-                                        @(gerandoEscalacaoId == l.Id ? "Gerando…" : (l.EhVoce ? "Exportar meu time" : "Exportar time"))
-                                    </button>
+                                    <span @onclick:stopPropagation="true">
+                                        <BotaoCompartilhar Montar="() => CartaoDoTimeAsync(l)" Texto="@(l.EhVoce ? "Exportar meu time" : "Exportar time")" Compacto="true" />
+                                    </span>
                                 </div>
                             }
                             else
@@ -419,78 +421,12 @@
 }
 </div>
 
-@* Pôster desenhado fora da área visível só enquanto a imagem é gerada (js/top3.js gerarImagemElemento).
-   Usa o mesmo campo das escalações (CampoTatico), com a pontuação de cada atleta em cima do cartão. *@
-@for (var pIdx = 0; pIdx < posters.Count; pIdx++)
-{
-    var poster = posters[pIdx];
-    var refIdx = pIdx;
-    var pc = poster.Pz.Clube;
-    var pl = poster.Linha;
-    var pFaixa = false;   // imagem no visual padrão: sem faixas laterais
-    <div class="img-poster-host" aria-hidden="true">
-        <div class="img-poster" @ref="posterRefs[refIdx]">
-            <div class="img-poster-topo">
-                <span class="img-poster-ico">
-                    @if (pl?.Escudo is not null)
-                    {
-                        <Escudo Config="pl.Escudo" Tamanho="54" />
-                    }
-                    else
-                    {
-                        <img class="img-poster-logo" src="img/iconeApp.png" alt="" />
-                    }
-                </span>
-                <div class="img-poster-txt">
-                    <strong>@poster.Titulo</strong>
-                    <small>@poster.Subtitulo</small>
-                </div>
-                @if (poster.Pontos is not null)
-                {
-                    <div class="img-poster-pts">
-                        <strong>@poster.Pontos</strong>
-                        <small>@poster.PontosRotulo</small>
-                    </div>
-                }
-            </div>
-            <div class="rk-campo-faixas">
-                @if (pFaixa)
-                {
-                    <FaixaLateral Modelo="@pc.Esquerda()" Cor1="@pc.FaixaCor1" Cor2="@pc.FaixaCor2" Escudo="pl!.Escudo" />
-                }
-                <div class="rk-campo">
-                    <CampoTatico Escalacao="poster.Esc" Cards="poster.Pz.Cards" Estilo="@pc.Campo" Moldura="@pc.Moldura" LinhasCor="@pc.CampoLinhas" Estadio="@pc.EstadioModelo"
-                                 CorGrama1="@pc.CampoCor1" CorGrama2="@pc.CampoCor2" CorMoldura="@pc.MolduraCor"
-                                 CorEstadio1="@pc.EstadioCor1" CorEstadio2="@pc.EstadioCor2" EscudoCard="pl?.Escudo" Notas="poster.Notas" />
-                </div>
-                @if (pFaixa)
-                {
-                    <FaixaLateral Modelo="@pc.Direita()" Cor1="@pc.FaixaCor1" Cor2="@pc.FaixaCor2" Escudo="pl!.Escudo" />
-                }
-            </div>
-            <div class="img-poster-rodape">
-                <span>Rivvals App - AFC</span>
-                <span>@poster.Rodape</span>
-            </div>
-        </div>
-    </div>
-}
-
-@* Foto ampliada enquanto o dedo/mouse está segurando a foto do atleta (classe .foto-zoom já existe no CSS) *@
-@if (zoomAtleta is not null && fotos.TryGetValue(zoomAtleta.Id, out var fotoZoom))
-{
-    <div class="foto-zoom" style="z-index:11000" aria-hidden="true">
-        <img src="@fotoZoom" alt="" />
-        <span class="foto-zoom-nome">@zoomAtleta.Nome</span>
-    </div>
-}
-
 @code {
     private List<LinhaRankingClube> linhas = new();
     private List<int> rodadas = new();
     private int? rodadaSel;   // null = geral; ao abrir a tela começa na última rodada
     private bool carregando = true, filtroInicial;
-    private enum AbaRanking { PontosTime, PontosAtletas, Torcida, Tecnicos }
+    private enum AbaRanking { PontosTime, PontosAtletas, Tecnicos }
 
     // aba "Técnicos": pontos de cada técnico na última partida (média do time dele)
     private List<TecnicoRodada> tecnicos = new();
@@ -513,13 +449,12 @@
         finally { if (carregandoExtratoTecnicoId == t.Id) carregandoExtratoTecnicoId = null; }
     }
     private AbaRanking aba = AbaRanking.PontosTime;
-    private bool porTorcida => aba == AbaRanking.Torcida;
 
     // aba "Pontos Atletas": última partida finalizada (ObterRodadaAsync)
     private PontuacaoDaRodada? atletasRodada;
     private bool carregandoAtletas, atletasCarregados;
     private string? erroAtletas;
-    private string? erro, avisoSync;
+    private string? erro;
 
     // aba "Pontos Atletas": fotos por id do atleta
     private Dictionary<string, string> fotos = new();
@@ -540,6 +475,7 @@
     private readonly Dictionary<string, EscalacaoMontada?> cache = new();
     private readonly Dictionary<string, string> erros = new();
     private readonly Dictionary<string, PersonalizacaoClube> personalizacoes = new();
+    private Dictionary<string, Patrimonio.Resumo>? patrimonios;
 
     private async Task AoTeclar(KeyboardEventArgs e, LinhaRankingClube l)
     {
@@ -602,20 +538,15 @@
     private async Task Carregar()
     {
         carregando = true;
-        erro = avisoSync = null;
+        erro = null;
         atletasCarregados = false;
         try
         {
-            // atualiza todos os times antes de listar; se falhar, atualiza só o seu e avisa
-            try
+            // Só lê: os pontos de todos os times são fechados pelo banco quando o admin finaliza a partida
+            // (recalcular aqui, a cada abertura, derrubava o banco com todo mundo entrando junto; migração 0013)
+            if (Torcidas.Cache is null)
             {
-                await Torcidas.SincronizarTodosAsync();
-                await Torcidas.CarregarAsync(false);   // só lê o resumo do seu time (menu lateral)
-            }
-            catch (ErroTorcidaException ex)
-            {
-                avisoSync = "Não consegui atualizar os pontos de todos os times: " + ex.Message;
-                try { await Torcidas.CarregarAsync(); } catch (ErroTorcidaException) { }
+                try { await Torcidas.CarregarAsync(); } catch (ErroTorcidaException) { }   // o resumo do seu time (menu lateral)
             }
             rodadas = await Torcidas.RodadasDoRankingAsync();
             if (!filtroInicial)
@@ -627,6 +558,14 @@
         }
         catch (ErroTorcidaException ex) { erro = ex.Message; }
         finally { carregando = false; }
+
+        // o patrimônio de cada time (Models/Patrimonio), como no ranking do Rivvals; sem ele a lista continua
+        try
+        {
+            elenco ??= await Mercado.ObterElencoAsync();
+            patrimonios = await Patrimonios.CarregarAsync(elenco);
+        }
+        catch (Exception) { }
 
         if (aba == AbaRanking.PontosAtletas) await CarregarAtletas();
         tecnicosCarregados = false;
@@ -651,180 +590,127 @@
         finally { carregando = false; }
     }
 
-    // ----- Imagem "Top 3 da rodada" (js/top3.js desenha num canvas e baixa/compartilha o PNG) -----
-    // Um botão só: a prévia abre com as duas imagens (pontuação e notas) e a pessoa arrasta para o lado para trocar.
-    private bool gerandoTop3, gerandoTime;
-    private string? erroTop3;
-    private bool gerandoImagem => gerandoTop3 || gerandoTime || gerandoEscalacaoId is not null;
+    // ----- As imagens de compartilhar no estilo do Rivvals (js/cartao.js, Services/CartoesDoApp, 11/12/2026) -----
+    // Antes eram desenhadas pelo js/top3.js (cartas e pôster do campo); agora são os mesmos cartões do resto do app.
 
-    private async Task GerarTop3()
+    private string DataDaRodada => atletasRodada?.Data is { } d ? CartaoCompartilhado.Data(d) : "Última partida";
+
+    private static string NomeDoLado(string? time) =>
+        time is null ? "" : time.Contains("amarel", StringComparison.OrdinalIgnoreCase) ? "Amarelo" : "Vermelho";
+
+    private static string? EscudoDoTime(string? time) =>
+        string.IsNullOrWhiteSpace(time) ? null : CartaoCompartilhado.EscudoDoLado(NomeDoLado(time) == "Amarelo" ? TimePelada.Amarelo : TimePelada.Vermelho);
+
+    // Top 3: os 3 que mais pontuaram e as 3 maiores notas (essa só com 3 atletas com nota).
+    private async Task<IReadOnlyList<CartaoCompartilhado?>> CartoesDoTop3Async()
     {
-        if (atletasRodada is null) return;
-        erroTop3 = null;
-        gerandoTop3 = true;
-        try
+        if (!atletasCarregados) await CarregarAtletas();   // o botão fica em todas as abas
+        if (atletasRodada is null) return Array.Empty<CartaoCompartilhado?>();
+        var porPontos = atletasRodada.Atletas.OrderByDescending(a => a.Pontos).Take(3).ToList();
+        var porNota = atletasRodada.Atletas.Where(a => a.Nota is not null).OrderByDescending(a => a.Nota).ThenByDescending(a => a.Pontos).Take(3).ToList();
+        if (porPontos.Count < 3) return Array.Empty<CartaoCompartilhado?>();
+
+        var cartoes = new List<CartaoCompartilhado?>
         {
-            var porPontos = atletasRodada.Atletas.OrderByDescending(a => a.Pontos).Take(3).ToList();
-            var porNota = atletasRodada.Atletas.Where(a => a.Nota is not null).OrderByDescending(a => a.Nota).ThenByDescending(a => a.Pontos).Take(3).ToList();
-            if (porPontos.Count < 3)
-            {
-                erroTop3 = "Precisa de pelo menos 3 atletas na partida.";
-                return;
-            }
-
-            // a lista de pontos vem do extrato: busca o de quem ainda não foi aberto (sem extrato, a carta sai sem os pontos de cada ação)
-            foreach (var a in porPontos.Where(a => !extratos.ContainsKey(a.Id)))
-            {
-                try { extratos[a.Id] = await Mercado.ObterExtratoAsync(a.Id); }
-                catch (ErroMercadoException) { }
-            }
-
-            var paginas = new List<object> { DadosTop3(porPontos, false) };
-            // a imagem das notas só entra quando há 3 atletas com nota
-            if (porNota.Count == 3) paginas.Add(DadosTop3(porNota, true));
-
-            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/top3.js");
-            // sem limite de tempo: a prévia fica aberta até a pessoa baixar ou cancelar
-            await modulo.InvokeVoidAsync("gerarTop3Paginas", CancellationToken.None, paginas);
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException ex) { erroTop3 = "Não consegui gerar a imagem: " + ex.Message; }
-        finally { gerandoTop3 = false; }
+            new CartaoCompartilhado(CartaoCompartilhado.TipoTop3, "Top 3 da rodada", $"Pontuação · {DataDaRodada}", CartaoCompartilhado.Pelada,
+                $"O top 3 da rodada no Rivvals: {porPontos[0].Nome} com {CartaoCompartilhado.Pontos(porPontos[0].Pontos)} pts.", "rivvals-top3-pontuacao.png",
+                Top3: porPontos.Select(a => Carta(a, CartaoCompartilhado.Pontos(a.Pontos))).ToList()),
+        };
+        if (porNota.Count == 3)
+            cartoes.Add(new CartaoCompartilhado(CartaoCompartilhado.TipoTop3, "Top 3 da rodada", $"Notas · {DataDaRodada}", CartaoCompartilhado.Pelada,
+                $"As melhores notas da rodada no Rivvals: {porNota[0].Nome} com {Fmt1(porNota[0].Nota!.Value)}.", "rivvals-top3-notas.png",
+                Top3: porNota.Select(a => Carta(a, Fmt1(a.Nota!.Value))).ToList()));
+        return cartoes;
     }
 
-    // porNota = false: os 3 que mais pontuaram, cada carta com a lista de pontos (como o card de pontuação).
-    // porNota = true: as 3 maiores notas, cada carta com a lista da nota (como o card com nota).
-    private object DadosTop3(List<AtletaRodada> escolhidos, bool porNota) => new
+    // Os lances da partida na carta: os do goleiro e os de linha (zero também aparece, como na carta do jogador)
+    private static List<LanceNoCartao> Lances(AtletaRodada a)
     {
-        data = atletasRodada?.Data?.ToString("dd/MM"),
-        atletas = escolhidos
-            .Select(a => new
-            {
-                nome = a.Nome,
-                pos = PrimeiraSigla(a.Posicao),
-                pontos = Fmt2(a.Pontos),
-                // canto da carta: pontuação (Top 3 pontuação) ou nota na cor da faixa (Top 3 notas)
-                topo = porNota ? Fmt1(a.Nota!.Value) : Fmt2(a.Pontos),
-                topoCor = porNota ? NotaJogador.Classe(a.Nota!.Value) : null,
-                topoNeg = !porNota && a.Pontos < 0,
-                acoes = porNota ? ItensNotaDoCard(a) : AcoesDoCard(a, extratos.GetValueOrDefault(a.Id)),
-                foto = fotos.TryGetValue(a.Id, out var f) && !Silhuetas.EhSilhueta(f) ? f : null,   // silhueta escolhida: a imagem usa a da posição
-                silhueta = SilhuetasAtleta.Caminho(PrimeiraSigla(a.Posicao), a.Nome),   // usada quando o atleta não tem foto
-                time = a.TimeNome,   // define a cor do contorno do atleta (Vermelho / Amarelo)
-                escudo = string.IsNullOrWhiteSpace(a.TimeNome) ? null : $"img/time-{SlugTime(a.TimeNome)}.png"
-            })
-            .ToList(),
-        subtitulo = porNota ? "MELHORES NOTAS DA RODADA" : "MELHORES DA RODADA",
-        arquivo = porNota ? "top3-notas.png" : "top3-pontuacao.png",
-        rotulo = porNota ? "Notas" : "Pontuação"
-    };
-
-    // ----- Imagens do campo: escalação de um time e "Time da rodada" -----
-    // O pôster (markup no topo da página) é desenhado fora da tela com o mesmo campo das escalações
-    // e o js/top3.js transforma esse pedaço da página em imagem.
-    private record PosterInfo(string Titulo, string Subtitulo, string? Pontos, string PontosRotulo, string Rodape,
-                              EscalacaoMontada Esc, PersonalizacaoClube Pz, LinhaRankingClube? Linha,
-                              IReadOnlyDictionary<string, double>? Notas = null);
-    private readonly List<PosterInfo> posters = new();
-    private readonly ElementReference[] posterRefs = new ElementReference[2];
-    private string? gerandoEscalacaoId, erroEscalacao;
-
-    private async Task GerarImagemEscalacao(LinhaRankingClube l)
-    {
-        if (gerandoImagem) return;
-        erroEscalacao = null;
-        gerandoEscalacaoId = l.Id;
-        try
-        {
-            await GarantirEscalacao(l);
-            if (!cache.TryGetValue(l.Id, out var m) || m is null)
-            {
-                erroEscalacao = erros.TryGetValue(l.Id, out var msg) ? msg : $"{l.NomeTime} ainda não salvou uma escalação.";
-                return;
-            }
-            // imagem sempre no visual padrão: sem gramado, molduras, estádio ou faixas personalizados
-            var pz = new PersonalizacaoClube(new ClubeConfig(), new CardsConfig());
-            posters.Clear();
-            posters.Add(new PosterInfo(
-                l.NomeTime,
-                $"@{l.NomeUsuario} · {m.Tatica.Nome}",
-                Formato.Pontos(l.Pontos),
-                rodadaSel is null ? "pts no geral" : $"pts · rodada {rodadaSel}",
-                rodadaSel is null ? "Ranking geral" : $"Rodada {rodadaSel}",
-                m, pz, l));
-            await CapturarPosters(new List<object> { new { arquivo = $"escalacao-{SlugTime(l.NomeTime)}.png", titulo = $"Escalação · {l.NomeTime}" } });
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException ex) { erroEscalacao = "Não consegui gerar a imagem: " + ex.Message; }
-        finally { gerandoEscalacaoId = null; }
+        var feitos = (a.Feitos ?? new()).ToDictionary(f => f.Rotulo, f => f.Qtd);
+        var goleiro = PrimeiraSigla(a.Posicao) == "GOL";
+        (string Sigla, string Rotulo)[] quais = goleiro
+            ? new[] { ("DEF", "Defesas"), ("DES", "Desarmes"), ("PAS", "Passes"), ("GOL", "Gols"), ("AST", "Assist.") }
+            : new[] { ("GOL", "Gols"), ("AST", "Assist."), ("CHU", "Chutes"), ("PAS", "Passes"), ("DES", "Desarmes") };
+        return quais.Select(q => new LanceNoCartao(feitos.GetValueOrDefault(q.Rotulo).ToString(), q.Sigla)).ToList();
     }
 
-    // Time da rodada: duas imagens na mesma prévia (arrasta para o lado), como no Top 3:
-    // os de maior pontuação por posição e os de maior nota por posição (essa só se houver atletas com nota).
-    private async Task GerarTimeDaRodada()
+    private AtletaNoTop3 Carta(AtletaRodada a, string valor) => new(
+        CartaoCompartilhado.Vaga(a.Nome, fotos.TryGetValue(a.Id, out var f) ? f : null, PrimeiraSigla(a.Posicao), null, null, null, false),
+        CartaoCompartilhado.PrimeiroNome(a.Nome), PrimeiraSigla(a.Posicao), valor, EscudoDoTime(a.TimeNome), Lances(a));
+
+    // Card da rodada de um atleta: a carta do Top 3 sozinha. A cor pela colocação dele: 1º ouro, 2º prata, 3º bronze, os outros verde.
+    // Duas imagens (arrastar para o lado): a de pontuação e, se ele tem nota, a de nota.
+    private Task<IReadOnlyList<CartaoCompartilhado?>> CartoesDaCartaAsync(AtletaRodada a)
     {
-        if (atletasRodada is null || gerandoImagem) return;
-        erroTop3 = null;
-        gerandoTime = true;
-        try
+        var todos = atletasRodada?.Atletas ?? new();
+        static string Nivel(int pos) => pos switch { 1 => "ouro", 2 => "prata", 3 => "bronze", _ => "verde" };
+        var posPontos = todos.Count(x => x.Pontos > a.Pontos) + 1;
+        var cartoes = new List<CartaoCompartilhado?>
         {
-            // as fotos dos cartões vêm do elenco
-            if (elenco is null)
-            {
-                try { elenco = await Mercado.ObterElencoAsync(); }
-                catch (ErroMercadoException) { }
-            }
-            var data = atletasRodada.Data is { } d ? d.ToString("dd/MM") : null;
-            var rodape = data is null ? "Última partida" : $"Partida de {data}";
-            var vazio = new PersonalizacaoClube(new ClubeConfig(), new CardsConfig());
-            var infos = new List<object>();
-            posters.Clear();
-
-            var porPontos = MontarMelhorTime(a => a.Pontos);
-            if (porPontos.Qtd == 0)
-            {
-                erroTop3 = "Nenhum atleta com posição para montar o time da rodada.";
-                return;
-            }
-            posters.Add(new PosterInfo("Time da rodada", $"Maiores pontuações por posição · {porPontos.Esc.Tatica.Nome}",
-                Fmt2(porPontos.Total), "pts somados", rodape, porPontos.Esc, vazio, null));
-            infos.Add(new { arquivo = "time-da-rodada-pontuacao.png", titulo = "Time da rodada", rotulo = "Pontuação" });
-
-            var porNota = MontarMelhorTime(a => a.Nota is { } n ? (decimal)n : null);
-            if (porNota.Qtd > 0)
-            {
-                var notas = atletasRodada.Atletas.Where(a => a.Nota is not null).GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First().Nota!.Value);
-                posters.Add(new PosterInfo("Time da rodada", $"Maiores notas por posição · {porNota.Esc.Tatica.Nome}",
-                    Fmt1((double)(porNota.Total / porNota.Qtd)), "nota média", rodape, porNota.Esc, vazio, null, notas));
-                infos.Add(new { arquivo = "time-da-rodada-notas.png", titulo = "Time da rodada", rotulo = "Notas" });
-            }
-
-            await CapturarPosters(infos, "Prévia do Time da rodada");
+            new CartaoCompartilhado(CartaoCompartilhado.TipoCarta, "Pontuação da rodada", $"{posPontos}º · {DataDaRodada}", CartaoCompartilhado.Pelada,
+                $"{a.Nome} fez {CartaoCompartilhado.Pontos(a.Pontos)} pts na rodada do Rivvals.", $"card-pontuacao-{SlugTime(a.Nome)}.png",
+                Top3: new() { Carta(a, CartaoCompartilhado.Pontos(a.Pontos)) }, Nivel: Nivel(posPontos)),
+        };
+        if (a.Nota is { } nota)
+        {
+            var posNota = todos.Count(x => x.Nota > nota) + 1;
+            cartoes.Add(new CartaoCompartilhado(CartaoCompartilhado.TipoCarta, "Nota da rodada", $"{posNota}º · {DataDaRodada}", CartaoCompartilhado.Pelada,
+                $"{a.Nome} tirou nota {Fmt1(nota)} na rodada do Rivvals.", $"card-nota-{SlugTime(a.Nome)}.png",
+                Top3: new() { Carta(a, Fmt1(nota)) }, Nivel: Nivel(posNota)));
         }
-        catch (JSDisconnectedException) { }
-        catch (JSException ex) { erroTop3 = "Não consegui gerar a imagem: " + ex.Message; }
-        finally { gerandoTime = false; }
+        return Task.FromResult<IReadOnlyList<CartaoCompartilhado?>>(cartoes);
     }
 
-    // Desenha os pôsteres, espera o Blazor colocar na página e pede ao JS as imagens (a prévia fica aberta até baixar/cancelar)
-    private async Task CapturarPosters(List<object> infos, string? previa = null)
+    // Time da rodada: o melhor time por pontuação e por nota, no campo (o cartão de escalação do Rivvals).
+    private async Task<IReadOnlyList<CartaoCompartilhado?>> CartoesDoTimeDaRodadaAsync()
     {
-        try
+        if (!atletasCarregados) await CarregarAtletas();   // o botão fica em todas as abas
+        if (atletasRodada is null) return Array.Empty<CartaoCompartilhado?>();
+        if (elenco is null)   // as fotos dos atletas vêm do elenco
         {
-            StateHasChanged();
-            await Task.Delay(80);
-            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/top3.js");
-            var refs = posterRefs.Take(posters.Count).ToArray();
-            await modulo.InvokeVoidAsync("gerarImagemElementos", CancellationToken.None, refs, infos, previa ?? "Prévia da imagem");
+            try { elenco = await Mercado.ObterElencoAsync(); }
+            catch (ErroMercadoException) { }
         }
-        finally { posters.Clear(); }
+        var cartoes = new List<CartaoCompartilhado?>();
+        var porPontos = MontarMelhorTime(a => a.Pontos);
+        if (porPontos.Qtd > 0)
+            cartoes.Add(CartoesDoApp.DaEscalacao(porPontos.Esc, false, CartaoCompartilhado.Pelada, null, null, atletasRodada.Data,
+                titulo: "Time da rodada", destaque: $"Maiores pontuações por posição · {CartaoCompartilhado.Pontos(porPontos.Total)} pts somados",
+                arquivo: "time-da-rodada-pontuacao", texto: "O time da rodada no Rivvals:"));
+
+        var porNota = MontarMelhorTime(a => a.Nota is { } n ? (decimal)n : null);
+        if (porNota.Qtd > 0)
+        {
+            var notas = atletasRodada.Atletas.Where(a => a.Nota is not null).GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First().Nota!.Value);
+            cartoes.Add(CartoesDoApp.DaEscalacao(porNota.Esc, false, CartaoCompartilhado.Pelada, null, null, atletasRodada.Data,
+                titulo: "Time da rodada", destaque: $"Maiores notas por posição · nota média {Fmt1((double)(porNota.Total / porNota.Qtd))}",
+                etiquetaDe: a => notas.TryGetValue(a.Id, out var n) ? (Fmt1(n), n >= 6 ? "positivo" : "negativo") : ("—", null),
+                arquivo: "time-da-rodada-notas", texto: "O time da rodada (notas) no Rivvals:"));
+        }
+        return cartoes;
+    }
+
+    // A escalação de um time do ranking no campo (o cartão de escalação do Rivvals), com os pontos da aba.
+    private async Task<CartaoCompartilhado?> CartaoDoTimeAsync(LinhaRankingClube l)
+    {
+        await GarantirEscalacao(l);
+        if (!cache.TryGetValue(l.Id, out var m) || m is null) return null;
+        var pontos = $"{Formato.Pontos(l.Pontos)} pts {(rodadaSel is { } r ? $"na rodada {r}" : "no geral")}";
+        var tecnico = m.Obter(PosicaoCampo.Tecnico, 0);
+        return CartoesDoApp.DaEscalacao(m, false, string.IsNullOrWhiteSpace(l.NomeTime) ? l.NomeUsuario : l.NomeTime, l.Escudo, rodadaSel, null,
+            titulo: l.EhVoce ? "Minha escalação" : "Escalação",
+            destaque: pontos + (tecnico is not null ? $" · Técnico: {tecnico.Nome}" : ""),
+            arquivo: $"escalacao-{SlugTime(l.NomeTime)}",
+            texto: l.EhVoce ? "Meu time no Rivvals:" : $"O time {l.NomeTime} no Rivvals:");
     }
 
     // Melhor time da rodada pelo critério "valor" (pontos ou nota; null = atleta fica de fora).
     // Vale TODA posição do atleta (ex.: "ATA/MEI/ZAG" pode entrar de zagueiro). Para cada esquema tático, os atletas entram
     // do maior valor para o menor e cada um só fica se ainda couber numa vaga de alguma das posições dele
     // (remanejando quem já entrou, se preciso). Isso dá o time de maior soma possível para o esquema.
-    // Fica o esquema que completa mais vagas e, empatando, soma mais. O técnico fica de fora (ele não joga).
+    // Fica o esquema que completa mais vagas e, empatando, o de mais destaque: cada um conta o quanto passou da média
+    // da posição dele na rodada (sem isso ganhava sempre o 4-2-4, porque atacante pontua mais que zagueiro e o
+    // esquema com mais atacantes sempre somava mais). O técnico fica de fora (ele não joga).
     // Cada cartão mostra os pontos da partida em cima (UltimaPontuacao), como no campo das escalações.
     private (EscalacaoMontada Esc, decimal Total, int Qtd) MontarMelhorTime(Func<AtletaRodada, decimal?> valor)
     {
@@ -842,8 +728,14 @@
             .ToList();
 
         var posicoesCampo = new[] { PosicaoCampo.Goleiro, PosicaoCampo.Lateral, PosicaoCampo.Zagueiro, PosicaoCampo.Meia, PosicaoCampo.Atacante };
+        // a média de cada posição na rodada (pela posição principal do atleta, a 1ª da lista dele)
+        var mediaPos = posicoesCampo.ToDictionary(p => p, p =>
+        {
+            var vs = candidatos.Where(x => x.Pos[0] == p).Select(x => x.V!.Value).ToList();
+            return vs.Count > 0 ? vs.Average() : 0m;
+        });
         EscalacaoMontada melhor = new();
-        decimal melhorTotal = 0;
+        decimal melhorTotal = 0, melhorDestaque = decimal.MinValue;
         var melhorQtd = -1;
         foreach (var t in Tatica.Todas)
         {
@@ -870,7 +762,8 @@
                 qtd++;
                 total += candidatos[c].V!.Value;
             }
-            if (qtd < melhorQtd || (qtd == melhorQtd && total <= melhorTotal)) continue;
+            var destaque = total - Enumerable.Range(0, vagas.Count).Where(k => dono[k] >= 0).Sum(k => mediaPos[vagas[k]]);
+            if (qtd < melhorQtd || (qtd == melhorQtd && destaque <= melhorDestaque)) continue;
 
             var m = new EscalacaoMontada();
             m.AplicarTatica(t);
@@ -887,6 +780,7 @@
             }
             melhor = m;
             melhorTotal = total;
+            melhorDestaque = destaque;
             melhorQtd = qtd;
         }
         return (melhor, melhorTotal, Math.Max(melhorQtd, 0));
@@ -931,6 +825,54 @@
         _ => sigla
     };
 
+    // ----- Ordenar por: pontos, nota ou um lance da súmula -----
+    // Rotulo = o nome do lance em FeitoAtleta (ServicoMercado.FeitosDoAtleta). Na ordem do jogo: ataque, construção e
+    // defesa, erros e cartões.
+    private const string OrdemNota = "nota";
+    private string? ordenarPor;
+    private static readonly (string Grupo, string Rotulo, string Nome, string Curto)[] LancesDoFiltro =
+    {
+        ("Ataque", "Gols", "Gols", "gols"),
+        ("Ataque", "Assist.", "Assistências", "assist."),
+        ("Ataque", "Chutes", "Chutes ao gol", "chutes"),
+        ("Meio e defesa", "Passes", "Passes certos", "passes"),
+        ("Meio e defesa", "Desarmes", "Desarmes", "desarmes"),
+        ("Meio e defesa", "Defesas", "Defesas", "defesas"),
+        ("Erros", "Passes errados", "Passes errados", "p. errados"),
+        ("Erros", "Faltas", "Faltas cometidas", "faltas"),
+        ("Erros", "Pên. com.", "Pênaltis cometidos", "pên. com."),
+        ("Erros", "Pên. perd.", "Pênaltis perdidos", "pên. perd."),
+        ("Erros", "G. contra", "Gols contra", "g. contra"),
+        ("Cartões", "Amarelos", "Cartões amarelos", "amarelos"),
+        ("Cartões", "Azuis", "Cartões azuis", "azuis"),
+        ("Cartões", "Vermelhos", "Cartões vermelhos", "vermelhos"),
+    };
+
+    private (string Grupo, string Rotulo, string Nome, string Curto)? LanceSelecionado() =>
+        ordenarPor is null or OrdemNota ? null : LancesDoFiltro.FirstOrDefault(x => x.Rotulo == ordenarPor) is { Rotulo: not null } l ? l : null;
+
+    private string? NomeDaOrdem() => ordenarPor == OrdemNota ? "Nota" : LanceSelecionado()?.Nome;
+
+    private static int QtdDoLance(AtletaRodada a, string rotulo) => a.Feitos?.FirstOrDefault(f => f.Rotulo == rotulo)?.Qtd ?? 0;
+
+    // A lista da aba: com um lance, só quem fez, do que mais fez para o que menos (empate: mais pontos)
+    private IEnumerable<AtletaRodada> AtletasOrdenados()
+    {
+        var lista = AtletasFiltrados();
+        if (ordenarPor == OrdemNota)
+            return lista.OrderByDescending(x => x.Nota ?? double.MinValue).ThenByDescending(x => x.Pontos);
+        if (LanceSelecionado() is { } l)
+            return lista.Where(x => QtdDoLance(x, l.Rotulo) > 0).OrderByDescending(x => QtdDoLance(x, l.Rotulo)).ThenByDescending(x => x.Pontos);
+        return lista.OrderByDescending(x => x.Pontos);
+    }
+
+    private void TrocarOrdenacao(ChangeEventArgs e)
+    {
+        var v = e.Value?.ToString();
+        ordenarPor = string.IsNullOrEmpty(v) ? null : v;
+        extratoAbertoId = null;
+    }
+
     private void TrocarFiltroPos(ChangeEventArgs e)
     {
         var v = e.Value?.ToString();
@@ -938,27 +880,8 @@
         extratoAbertoId = null;
     }
 
-    // ----- Card de um jogador só (js/top3.js gerarCardJogadorPaginas) -----
-    // Um botão só: a prévia abre com o card de pontuação e, se o atleta tem nota, o card com nota (arrasta para o lado para trocar).
+    // ----- Card do técnico (js/top3.js gerarCardJogadorPaginas). O card da rodada do atleta é o CartoesDaCartaAsync (js/cartao.js). -----
     private string? gerandoCardId, erroCardId, erroCard;
-
-    private async Task GerarCard(AtletaRodada a)
-    {
-        erroCard = null;
-        erroCardId = a.Id;
-        gerandoCardId = a.Id;
-        try
-        {
-            var paginas = new List<object> { DadosCard(a, false) };
-            if (a.Nota is not null) paginas.Add(DadosCard(a, true));
-            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/top3.js");
-            // sem limite de tempo: a prévia fica aberta até a pessoa baixar ou cancelar
-            await modulo.InvokeVoidAsync("gerarCardJogadorPaginas", CancellationToken.None, paginas);
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException ex) { erroCard = "Não consegui gerar o card: " + ex.Message; }
-        finally { gerandoCardId = null; }
-    }
 
     // Card do técnico: as mesmas linhas do extrato dele (Ataque, Meio-Campo, Defesa) e o total no topo
     private async Task GerarCardTecnico(TecnicoRodada t, ExtratoJogo extrato)
@@ -1007,126 +930,6 @@
         if (lista.Count % 2 == 1) lista.Add(new { rotulo = "", sigla = "", qtd = 0, num = (string?)null, pontos = (string?)null, neg = false });
         return lista;
     }
-
-    // comNota = false: "card de pontuação" (pontos de cada ação + total). comNota = true: quanto cada ação somou na nota + a nota.
-    private object DadosCard(AtletaRodada a, bool comNota)
-    {
-        var extratoCard = extratos.TryGetValue(a.Id, out var extAt) ? extAt : null;
-        var totalPontos = extratoCard?.Total ?? a.Pontos;
-        return new
-        {
-            nome = a.Nome,
-            pos = PrimeiraSigla(a.Posicao),
-            pontos = Fmt2(a.Pontos),
-            data = atletasRodada?.Data?.ToString("dd/MM"),
-            foto = fotos.TryGetValue(a.Id, out var f) && !Silhuetas.EhSilhueta(f) ? f : null,   // silhueta escolhida: a imagem usa a da posição
-            silhueta = SilhuetasAtleta.Caminho(PrimeiraSigla(a.Posicao), a.Nome),
-            time = a.TimeNome,
-            escudo = string.IsNullOrWhiteSpace(a.TimeNome) ? null : $"img/time-{SlugTime(a.TimeNome)}.png",
-            // canto superior esquerdo: no card de pontuação, a pontuação total; no card com nota, a nota (na cor da faixa da nota)
-            pontosTopo = comNota ? (a.Nota is { } n ? Fmt1(n) : "-") : Fmt2(totalPontos),
-            pontosNeg = !comNota && totalPontos < 0,
-            topoCor = comNota && a.Nota is { } n2 ? NotaJogador.Classe(n2) : null,
-            acoes = comNota ? ItensNotaDoCard(a) : AcoesDoCard(a, extratoCard),
-            arquivo = comNota ? "card-nota" : "card-pontuacao",
-            rotulo = comNota ? "Com nota" : "Pontuação"
-        };
-    }
-
-    // ----- Lista do card de pontuação: mesmos grupos do card com nota, com os pontos de cada grupo -----
-    // 1ª linha = contexto do jogo: BASE (pontos iniciais) à esquerda e PLACAR (gols feitos e sofridos pelo time) à direita.
-    // Esquerda = BASE, GOL, ASS, CHU, PAS, DEF; direita = PLACAR, G.CON, PÊN, FAL, CART (linha vazia no fim para alinhar).
-    private static readonly string[] GruposPontuacao = { "BASE", "GOL", "ASS", "CHU", "PAS", "DEF", "PLACAR", "G.CON", "PÊN", "FAL", "CART", "" };
-
-    // Em qual grupo do card entra uma linha do extrato (ou um contador da súmula). Null = não aparece no card (só "Outros ajustes").
-    // "G.TIME" e "G.SOF" vão os dois para a linha PLACAR (separados aqui só para montar o "6x3").
-    private static string? GrupoDaAcao(string? descricao)
-    {
-        var n = new string((descricao ?? "").Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD)
-            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
-            .ToArray());
-        if (n.Contains("ajuste")) return null;
-        if (n.Contains("inicia") || n == "base") return "BASE";
-        if (n.Contains("do time")) return "G.TIME";
-        if (n.Contains("sofrid") || n.Contains("sem sofrer")) return "G.SOF";
-        if (n.Contains("contra")) return "G.CON";
-        if (n.Contains("defend") || n.Contains("desarme") || n.Contains("defesa")) return "DEF";   // pênalti defendido conta como defesa
-        if (n.Contains("penalti") || n.StartsWith("pen.")) return "PÊN";
-        if (n.Contains("cartao") || n.Contains("amarel") || n.Contains("azu") || n.Contains("vermelh")) return "CART";
-        if (n.Contains("falta")) return "FAL";
-        if (n.Contains("assist")) return "ASS";
-        if (n.Contains("chute")) return "CHU";
-        if (n.Contains("passe")) return "PAS";
-        if (n.StartsWith("gol")) return "GOL";
-        return null;
-    }
-
-    // Lista completa do card de pontuação. Com extrato: quantidade e pontos somados por grupo.
-    // Sem extrato (não deveria acontecer): contadores da súmula, sem pontos.
-    private static List<object> AcoesDoCard(AtletaRodada a, ExtratoJogo? extrato)
-    {
-        var qtd = GruposPontuacao.ToDictionary(g => g, _ => 0);
-        var pts = GruposPontuacao.ToDictionary(g => g, _ => 0m);
-        var temPontos = extrato is not null;
-        int golsFeitos = 0, golsSofridos = 0;
-        var temPlacar = false;
-
-        if (extrato is not null)
-        {
-            foreach (var l in extrato.Linhas)
-            {
-                if (GrupoDaAcao(l.Descricao ?? l.Texto) is not { } g) continue;
-                if (g is "G.TIME" or "G.SOF")
-                {
-                    temPlacar = true;
-                    // "sem sofrer gol" não tem quantidade: só soma os pontos
-                    if (g == "G.TIME") golsFeitos += l.Qtd;
-                    else if (!(l.Descricao ?? l.Texto).Contains("sem sofrer", StringComparison.OrdinalIgnoreCase)) golsSofridos += l.Qtd;
-                    if (l.Pontua) pts["PLACAR"] += l.Pontos;
-                    continue;
-                }
-                qtd[g] += Math.Max(l.Qtd, 1);   // linha do extrato sem quantidade = aconteceu 1 vez
-                if (l.Pontua) pts[g] += l.Pontos;
-            }
-        }
-        else
-        {
-            foreach (var f in a.Feitos ?? new())
-                if (GrupoDaAcao(f.Rotulo) is { } g && qtd.ContainsKey(g)) qtd[g] += f.Qtd;
-        }
-        if (temPlacar) qtd["PLACAR"] = 1;
-
-        return GruposPontuacao
-            .Select(g => (object)new
-            {
-                rotulo = g,
-                sigla = g,
-                qtd = qtd[g],
-                num = g == "PLACAR" && temPlacar ? $"{golsFeitos}x{golsSofridos}" : null,   // no lugar da quantidade
-                pontos = !temPontos || qtd[g] == 0 ? null : FmtSinal(pts[g]),
-                neg = pts[g] < 0,
-                vazio = qtd[g] == 0
-            })
-            .ToList();
-    }
-
-    // Composição da nota (lista completa, ServicoMercado.ItensDaNota): valor com sinal e até 2 casas, ex.: "+1,2", "-0,25"
-    private static List<object> ItensNotaDoCard(AtletaRodada a) => (a.ItensNota ?? new())
-        .Select(x => (object)new
-        {
-            rotulo = x.Rotulo,
-            sigla = x.Rotulo,   // já vem como sigla (GOL, DEF, CART...)
-            qtd = x.Qtd,
-            // linha sem nada (quantidade 0 e valor 0): aparece apagada, sem quantidade nem valor
-            pontos = EhVazio(x) ? null : x.Valor.ToString("+0.0#;-0.0#;0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")),
-            neg = x.Valor < 0,
-            vazio = EhVazio(x)
-        })
-        .ToList();
-
-    private static bool EhVazio(ItemNota x) => x.Qtd == 0 && Math.Abs(x.Valor) < 0.005;
-
-    private static string FmtSinal(decimal v) => (v > 0 ? "+" : "") + Fmt2(v);
 
     private async Task AoTeclarAtleta(KeyboardEventArgs e, AtletaRodada a)
     {
@@ -1248,26 +1051,27 @@
         switch (aba)
         {
             case AbaRanking.PontosTime:
-            case AbaRanking.Torcida:
             {
                 var ordem = Ordenadas().ToList();
                 var linhasDoCartao = Top(ordem, l => l.EhVoce, (pos, l) => new LinhaNoCartao(pos.ToString(), CartaoCompartilhado.Escudo(l.Escudo),
                     string.IsNullOrWhiteSpace(l.NomeTime) ? l.NomeUsuario : l.NomeTime,
                     string.IsNullOrWhiteSpace(l.Apelido) ? l.NomeUsuario : l.Apelido,
-                    porTorcida ? $"{Torcida.Fmt(l.Torcida)}" : $"{Moeda(l.Pontos)} pts"));
-                cartao = CartoesDoApp.DoRanking(porTorcida ? "Ranking da torcida" : "Ranking dos times",
-                    porTorcida ? "torcedores" : rodadaTexto, linhasDoCartao, null, porTorcida ? "torcida" : "ranking");
+                    $"{Moeda(l.Pontos)} pts"));
+                cartao = CartoesDoApp.DoRanking("Ranking dos times", rodadaTexto, linhasDoCartao, null, "ranking");
                 break;
             }
             case AbaRanking.PontosAtletas:
             {
-                var ordem = AtletasFiltrados().OrderByDescending(x => x.Pontos).ToList();
+                var ordem = AtletasOrdenados().ToList();
+                var lanceDoCartao = LanceSelecionado();
                 var linhasDoCartao = Top(ordem, _ => false, (pos, a) => new LinhaNoCartao(pos.ToString(), null, a.Nome,
                     string.Join(" · ", new[] { a.Posicao, a.TimeNome }.Where(x => !string.IsNullOrWhiteSpace(x))),
-                    $"{Moeda(a.Pontos)} pts",
+                    lanceDoCartao is { } lc ? $"{QtdDoLance(a, lc.Rotulo)} {lc.Curto}"
+                        : ordenarPor == OrdemNota && a.Nota is { } nt ? $"nota {Fmt1(nt)}" : $"{Moeda(a.Pontos)} pts",
                     a.TimeNome is null ? null : CartaoCompartilhado.CorDoLado(a.TimeNome.Contains("Amarelo", StringComparison.OrdinalIgnoreCase) ? TimePelada.Amarelo : TimePelada.Vermelho)));
                 var data = atletasRodada?.Data is { } d ? CartaoCompartilhado.Data(d) : "Última partida";
-                cartao = CartoesDoApp.DoRanking("Pontos dos atletas", data + (filtroPos is null ? "" : " · " + NomePosicao(filtroPos)),
+                cartao = CartoesDoApp.DoRanking(NomeDaOrdem() is { } nomeOrdemCartao ? $"{nomeOrdemCartao} da rodada" : "Pontos dos atletas",
+                    data + (filtroPos is null ? "" : " · " + NomePosicao(filtroPos)),
                     linhasDoCartao, null, "atletas");
                 break;
             }
@@ -1284,7 +1088,59 @@
         return Task.FromResult(cartao);
     }
 
-    private IEnumerable<LinhaRankingClube> Ordenadas() => porTorcida
-        ? linhas.OrderByDescending(l => l.Torcida).ThenByDescending(l => l.Pontos)
-        : linhas.OrderByDescending(l => l.Pontos).ThenByDescending(l => l.Torcida);
+    private IEnumerable<LinhaRankingClube> Ordenadas() =>
+        linhas.OrderByDescending(l => l.Pontos).ThenByDescending(l => l.Torcida);
+
+    // ----- O botão "Gerar imagem" (um só, em todas as abas): as imagens que valem para a aba aberta -----
+    private IReadOnlyList<OpcaoDeImagem> OpcoesDeImagem()
+    {
+        static async Task<IReadOnlyList<CartaoCompartilhado?>> Um(Func<Task<CartaoCompartilhado?>> montar) => new[] { await montar() };
+        // sem a rodada carregada ainda (outra aba), não dá para saber: fica ligado e carrega ao escolher
+        var semAtletas = atletasCarregados && (atletasRodada is null || atletasRodada.Atletas.Count == 0);
+        var menosDe3 = atletasCarregados && (atletasRodada is null || atletasRodada.Atletas.Count < 3);
+        var lista = new List<OpcaoDeImagem>();
+        switch (aba)
+        {
+            case AbaRanking.PontosTime:
+                lista.Add(new("Ranking dos times", () => Um(CartaoDoRankingAsync), Dica: rodadaSel is { } r ? $"Rodada {r}" : "Geral", Desligado: linhas.Count == 0));
+                if (linhas.FirstOrDefault(x => x.EhVoce) is { } minha)
+                    lista.Add(new("Meu time", () => Um(() => CartaoDoTimeAsync(minha)), Dica: "A sua escalação no campo"));
+                break;
+            case AbaRanking.PontosAtletas:
+                lista.Add(new("Lista dos atletas", () => Um(CartaoDoRankingAsync),
+                    Dica: NomeDaOrdem() is { } o ? $"Por {o.ToLowerInvariant()}" : "Por pontos", Desligado: semAtletas));
+                break;
+            case AbaRanking.Tecnicos:
+                lista.Add(new("Ranking dos técnicos", () => Um(CartaoDoRankingAsync), Dica: "Última partida", Desligado: tecnicos.Count == 0));
+                break;
+        }
+        // da última partida: em todas as abas
+        lista.Add(new("Top 3 da rodada", CartoesDoTop3Async, Dica: "Pontuação e notas (arraste para o lado)", Desligado: menosDe3));
+        lista.Add(new("Time da rodada", CartoesDoTimeDaRodadaAsync, Dica: "Os melhores de cada posição no campo", Desligado: semAtletas));
+        return lista;
+    }
+
+    // ----- "Gerar card" de um atleta: o card da rodada (js/top3.js) ou o card do atleta (o do Compartilhar da tela Gols) -----
+    private IReadOnlyList<OpcaoDeImagem> OpcoesDoCard(AtletaRodada a) => new List<OpcaoDeImagem>
+    {
+        new("Card da rodada", () => CartoesDaCartaAsync(a), Dica: a.Nota is null ? "A pontuação da última partida" : "Pontuação e nota da última partida (arraste para o lado)"),
+        new("Card do atleta", () => CartaoDoAtletaAsync(a), Dica: "Campo, radar e números da temporada"),
+    };
+
+    private TelaEstatisticas? telaDoAno;
+    private int anoDaTela;
+
+    private async Task<IReadOnlyList<CartaoCompartilhado?>> CartaoDoAtletaAsync(AtletaRodada a)
+    {
+        if (!Guid.TryParse(a.Id, out var id)) return Array.Empty<CartaoCompartilhado?>();
+        var ano = atletasRodada?.Data?.Year ?? DateTime.Today.Year;
+        if (telaDoAno is null || anoDaTela != ano)
+        {
+            try { telaDoAno = await EstatisticasDoApp.CarregarAsync(ano); }
+            catch (Exception) { return Array.Empty<CartaoCompartilhado?>(); }   // sem as estatísticas: "Ainda não tem nada para compartilhar aqui."
+            anoDaTela = ano;
+        }
+        var est = telaDoAno.Atletas.FirstOrDefault(x => x.AtletaId == id);
+        return est is null ? Array.Empty<CartaoCompartilhado?>() : new[] { CartoesDoApp.DoAtleta(est, ano.ToString(), telaDoAno) };
+    }
 }

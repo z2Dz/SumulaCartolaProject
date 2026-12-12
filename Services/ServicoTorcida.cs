@@ -19,8 +19,12 @@ public class ServicoTorcida(Supabase.Client supabase)
     /// <summary>Disparado quando o resumo muda (o menu lateral usa para mostrar coroa e estrelas).</summary>
     public event Action? Mudou;
 
-    /// <summary>Lê o resumo. Com sincronizar, fecha antes as rodadas finalizadas ainda não contadas.</summary>
-    public async Task<ResumoTorcida> CarregarAsync(bool sincronizar = true)
+    /// <summary>
+    /// Lê o resumo. As rodadas são fechadas pelo banco quando o admin finaliza a partida (gatilho), então as telas
+    /// só leem (migração 0013: com muita gente abrindo o app junto, recalcular aqui derrubava o banco).
+    /// Com sincronizar, pede antes o recálculo do seu time (o banco segura em no máximo uma vez a cada 5 minutos).
+    /// </summary>
+    public async Task<ResumoTorcida> CarregarAsync(bool sincronizar = false)
     {
         var funcao = sincronizar ? "torcida_sincronizar" : "minha_torcida";
         try
@@ -35,11 +39,20 @@ public class ServicoTorcida(Supabase.Client supabase)
         catch (Exception ex) { throw new ErroTorcidaException(Traduzir(ex.Message, funcao)); }
     }
 
-    /// <summary>Fecha as rodadas finalizadas de todos os times (ranking_sincronizar_todos.sql). Cada time só conta se a escalação foi salva antes da partida.</summary>
-    public async Task SincronizarTodosAsync()
+    /// <summary>
+    /// Só o admin (botão "Recalcular pontos"): refaz os pontos guardados de todas as partidas e a torcida de todos
+    /// os times (recalcular_tudo, migração 0013). Devolve um texto para mostrar.
+    /// </summary>
+    public async Task<string> RecalcularTudoAsync()
     {
-        try { await supabase.Rpc("torcida_sincronizar_todos", new Dictionary<string, object>()); }
-        catch (Exception ex) { throw new ErroTorcidaException(Traduzir(ex.Message, "torcida_sincronizar_todos")); }
+        try
+        {
+            var resp = await supabase.Rpc("recalcular_tudo", new Dictionary<string, object>());
+            var r = Newtonsoft.Json.Linq.JObject.Parse(string.IsNullOrWhiteSpace(resp?.Content) ? "{}" : resp!.Content!);
+            EsquecerGuardados();
+            return $"Pontos recalculados: {(int?)r["partidas"] ?? 0} partidas e {(int?)r["times"] ?? 0} times.";
+        }
+        catch (Exception ex) { throw new ErroTorcidaException(Traduzir(ex.Message, "recalcular_tudo")); }
     }
 
     /// <summary>Usado antes de salvar uma nova escalação: trava as rodadas já finalizadas com a escalação antiga.</summary>
@@ -62,7 +75,29 @@ public class ServicoTorcida(Supabase.Client supabase)
     }
 
     /// <summary>Ranking geral (rodada nula) ou só os pontos de uma rodada (partidas.numero_rodada).</summary>
+    // O ranking e as rodadas ficam guardados 1 minuto (mesmo motivo do ServicoMercado: todo mundo abrindo junto)
+    private static readonly TimeSpan ValidadeRanking = TimeSpan.FromMinutes(1);
+    private readonly Dictionary<int, (DateTime Em, List<LinhaRankingClube> Linhas)> rankingGuardado = new();
+    private (DateTime Em, List<int> Lista)? rodadasGuardadas;
+
+    /// <summary>Esquece o ranking guardado (o admin, ao finalizar, reabrir ou recalcular).</summary>
+    public void EsquecerGuardados()
+    {
+        rankingGuardado.Clear();
+        rodadasGuardadas = null;
+    }
+
     public async Task<List<LinhaRankingClube>> RankingAsync(int? rodada = null)
+    {
+        var chave = rodada ?? 0;
+        if (rankingGuardado.TryGetValue(chave, out var g) && DateTime.UtcNow - g.Em <= ValidadeRanking)
+            return new List<LinhaRankingClube>(g.Linhas);
+        var linhas = await LerRankingAsync(rodada);
+        rankingGuardado[chave] = (DateTime.UtcNow, linhas);
+        return new List<LinhaRankingClube>(linhas);
+    }
+
+    private async Task<List<LinhaRankingClube>> LerRankingAsync(int? rodada)
     {
         try
         {
@@ -76,6 +111,14 @@ public class ServicoTorcida(Supabase.Client supabase)
 
     /// <summary>Números das rodadas que já têm pontos válidos, da mais recente para a mais antiga (seletor do ranking).</summary>
     public async Task<List<int>> RodadasDoRankingAsync()
+    {
+        if (rodadasGuardadas is { } g && DateTime.UtcNow - g.Em <= ValidadeRanking) return new List<int>(g.Lista);
+        var lista = await LerRodadasDoRankingAsync();
+        rodadasGuardadas = (DateTime.UtcNow, lista);
+        return new List<int>(lista);
+    }
+
+    private async Task<List<int>> LerRodadasDoRankingAsync()
     {
         try
         {
@@ -138,7 +181,7 @@ public class ServicoTorcida(Supabase.Client supabase)
 
         if (texto.Contains(funcao, StringComparison.OrdinalIgnoreCase)
             && (texto.Contains("not find", StringComparison.OrdinalIgnoreCase) || texto.Contains("does not exist", StringComparison.OrdinalIgnoreCase)))
-            return "A função " + funcao + " não existe no banco. Rode o arquivo " + (funcao is "meus_cards" or "salvar_cards" ? "32_cards.sql" : funcao == "torcida_sincronizar_todos" ? "ranking_sincronizar_todos.sql" : funcao is "ranking_clubes" or "ranking_rodadas" ? "ranking_por_rodada.sql" : funcao == "personalizacao_do_usuario" ? "33_personalizacao_ranking.sql" : "15_torcida.sql") + " no SQL Editor do Supabase.";
+            return "A função " + funcao + " não existe no banco. Rode o arquivo " + (funcao is "meus_cards" or "salvar_cards" ? "32_cards.sql" : funcao == "recalcular_tudo" ? "supabase/migrations/0013_desempenho.sql" : funcao is "ranking_clubes" or "ranking_rodadas" ? "ranking_por_rodada.sql" : funcao == "personalizacao_do_usuario" ? "33_personalizacao_ranking.sql" : "15_torcida.sql") + " no SQL Editor do Supabase.";
         return texto;
     }
 }

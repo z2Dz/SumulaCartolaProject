@@ -40,7 +40,28 @@
         }
     </div>
 
-    @if (Numeros.Count > 0)
+    @if (Medalhas is not null)
+    {
+        @* A VITRINE (migração 0014, igual ao Rivvals): até 3 medalhas escolhidas pelo dono; tocar abre a explicação. *@
+        <div class="cj-medalhas">
+            @foreach (var m in Medalhas)
+            {
+                <button type="button" class="cj-medalha" @key="m.Chave" title="@m.Nome" aria-label="@m.Nome" @onclick="() => OnMedalha.InvokeAsync(m)">
+                    <Medalha Icone="@m.Icone" Nivel="@m.Nivel" ComNiveis="@(m.Tipo == CatalogoDeConquistas.Niveis)" />
+                    <span class="cj-medalha-nome">@m.Nome</span>
+                    @if (Vitrine.TextoDoNivel(m) is { } nivel)
+                    {
+                        <span class="cj-medalha-nivel">@nivel</span>
+                    }
+                </button>
+            }
+            @if (Medalhas.Count == 0)
+            {
+                <span class="cj-vazia">@TextoSemMedalhas</span>
+            }
+        </div>
+    }
+    else if (Numeros.Count > 0)
     {
         <div class="cj-numeros">
             @foreach (var (valor, rotulo) in Numeros.Take(3))
@@ -65,6 +86,10 @@
     [Parameter] public EscudoConfig? Escudo { get; set; }
     /// <summary>Até 3 números embaixo ("23" / "Gols").</summary>
     [Parameter] public List<(string Valor, string Rotulo)> Numeros { get; set; } = new();
+    /// <summary>As medalhas à mostra (a vitrine). null = mostra os Numeros no lugar.</summary>
+    [Parameter] public List<Conquista>? Medalhas { get; set; }
+    [Parameter] public EventCallback<Conquista> OnMedalha { get; set; }
+    [Parameter] public string TextoSemMedalhas { get; set; } = "Sem medalhas à mostra";
     /// <summary>Um botão por cima da foto (o lápis da silhueta).</summary>
     [Parameter] public RenderFragment? Lapis { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }

@@ -13,7 +13,7 @@
             @switch (passo)
             {
                 case 0:
-                    <h2 id="tut-titulo">Bem-vindo ao Cartola dos Amigos!</h2>
+                    <h2 id="tut-titulo">Bem-vindo ao Rivvals by AFC!</h2>
                     <p>Aqui você monta o seu time com os atletas da nossa pelada e disputa o ranking com os amigos.</p>
                     <p>Em poucos passos você vê como tudo funciona.</p>
                     break;
@@ -21,7 +21,7 @@
                 case 1:
                     <h2 id="tut-titulo">Monte o seu time</h2>
                     <p>Na aba <strong>Escalar</strong>, escolha o esquema tático e preencha as <strong>12 vagas</strong>: goleiro, 10 jogadores de linha e o técnico. Toque numa vaga para ver os atletas daquela posição.</p>
-                    <p>Você tem <strong>@Formato.Moeda(Valorizacao.Orcamento)</strong> para gastar. O técnico não custa nada. O goleiro custa R$ 5,00, atacante é caro e zagueiro é barato, e é aí que está a escolha.</p>
+                    <p>Você começa com <strong>@Formato.Moeda(Patrimonio.Inicial)</strong> de patrimônio para gastar. O técnico não custa nada. O goleiro custa R$ 5,00, atacante é caro e zagueiro é barato, e é aí que está a escolha.</p>
                     break;
 
                 case 2:
@@ -49,6 +49,7 @@
                     <h2 id="tut-titulo">O preço dos atletas muda</h2>
                     <p>Depois de cada rodada, quem fez <strong>mais pontos que a própria média</strong> valoriza. Quem fez menos desvaloriza, e quem fez exatamente a média não muda.</p>
                     <p>A variação é de <strong>@Formato.Moeda(Valorizacao.ReaisPorPonto)</strong> por ponto de diferença, com no máximo @((Valorizacao.LimitePorRodada * 100).ToString("0"))% do valor do atleta por rodada. Fique de olho: um atleta em alta fica mais caro.</p>
+                    <p>E o seu <strong>patrimônio</strong> acompanha: se os atletas que você escalou valorizam, você tem mais para gastar na próxima rodada (entre @Formato.Moeda(Patrimonio.Minimo) e @Formato.Moeda(Patrimonio.Maximo)).</p>
                     break;
 
                 case 5:

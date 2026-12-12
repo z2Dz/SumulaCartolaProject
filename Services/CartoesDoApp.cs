@@ -1,4 +1,4 @@
-using SumulaCartolaProject.Componentes;
+﻿using SumulaCartolaProject.Componentes;
 using SumulaCartolaProject.Models;
 
 namespace SumulaCartolaProject.Servicos;
@@ -18,12 +18,16 @@ public static class CartoesDoApp
 {
     private static string Vezes(int n, string um, string varios) => $"{n} {(n == 1 ? um : varios)}";
 
-    private static string Arquivo(string nome) => $"afc-cartola-{nome}.png";
+    private static string Arquivo(string nome) => $"rivvals-{nome}.png";
 
     // ===================================================================== Escalação
     /// <summary>A escalação no campo, como na tela: o ataque em cima e o goleiro embaixo. O técnico vai na faixa.</summary>
+    /// <param name="titulo">Em cima, grande (padrão "Minha escalação"; o Ranking usa o nome do time e "Time da rodada").</param>
+    /// <param name="destaque">A faixa embaixo do campo (padrão: preço ou pontos do time, e o técnico).</param>
+    /// <param name="etiquetaDe">O número em cima de cada atleta (padrão: preço ou pontos). O "Time da rodada" por nota usa a nota.</param>
     public static CartaoCompartilhado? DaEscalacao(EscalacaoMontada e, bool mercadoAberto, string nomeTime, EscudoConfig? escudo,
-        int? rodada, DateTimeOffset? data)
+        int? rodada, DateTimeOffset? data, string? titulo = null, string? destaque = null,
+        Func<AtletaEscalavel, (string Etiqueta, string? Sinal)>? etiquetaDe = null, string? arquivo = null, string? texto = null)
     {
         if (e.Preenchidos == 0)
             return null;
@@ -35,7 +39,9 @@ public static class CartoesDoApp
                 return CartaoCompartilhado.VagaVazia(p.Sigla());
             var capitao = a.Id == e.CapitaoId;
             string? etiqueta, sinal = null, seta = null;
-            if (mercadoAberto)
+            if (etiquetaDe is not null)
+                (etiqueta, sinal) = etiquetaDe(a);
+            else if (mercadoAberto)
             {
                 etiqueta = Formato.Moeda(a.Valor);
                 var variacao = a.Valor - (a.ValorAntesUltimo ?? a.Valor);
@@ -69,11 +75,10 @@ public static class CartoesDoApp
         faixas = faixas.Where(f => f.Count > 0).ToList();
 
         var tecnico = e.Obter(PosicaoCampo.Tecnico, 0);
-        var destaque = mercadoAberto
+        destaque ??= (mercadoAberto
             ? $"Preço do time: {Formato.Moeda(e.EmCampo().Sum(a => a.Valor))}"
-            : $"Pontos: {CartaoCompartilhado.Pontos(TotalPontos(e))}";
-        if (tecnico is not null)
-            destaque += $" · Técnico: {tecnico.Nome}";
+            : $"Pontos: {CartaoCompartilhado.Pontos(TotalPontos(e))}")
+            + (tecnico is not null ? $" · Técnico: {tecnico.Nome}" : "");
 
         var subtitulo = string.Join(" · ", new[]
         {
@@ -82,9 +87,9 @@ public static class CartoesDoApp
             t.Nome,
         }.Where(x => x is not null));
 
-        return new CartaoCompartilhado(CartaoCompartilhado.TipoEscalacao, "Minha escalação", subtitulo,
+        return new CartaoCompartilhado(CartaoCompartilhado.TipoEscalacao, titulo ?? "Minha escalação", subtitulo,
             string.IsNullOrWhiteSpace(nomeTime) ? CartaoCompartilhado.Pelada : nomeTime,
-            $"Minha escalação no AFC Cartola{(rodada is { } rr ? $" (rodada {rr})" : "")}:", Arquivo("escalacao"),
+            texto ?? $"Minha escalação no Rivvals{(rodada is { } rr ? $" (rodada {rr})" : "")}:", Arquivo(arquivo ?? "escalacao"),
             Destaque: destaque,
             Campo: new CampoNoCartao(faixas, CartaoCompartilhado.Escudo(escudo), escudo?.Cor1, escudo?.Cor2));
     }
@@ -124,7 +129,7 @@ public static class CartoesDoApp
         var total = CartaoCompartilhado.Pontos(TotalPontos(e));
         return new CartaoCompartilhado(CartaoCompartilhado.TipoRanking, "Minha pontuação", subtitulo,
             string.IsNullOrWhiteSpace(nomeTime) ? CartaoCompartilhado.Pelada : nomeTime,
-            $"Fiz {total} pontos no AFC Cartola{(rodada is { } rr ? $" na rodada {rr}" : "")}:", Arquivo("pontuacao"),
+            $"Fiz {total} pontos no Rivvals{(rodada is { } rr ? $" na rodada {rr}" : "")}:", Arquivo("pontuacao"),
             Linhas: linhas, Destaque: $"Total: {total} pontos" + (tecnico is null ? "" : $" · Técnico: {tecnico.Nome}"));
     }
 
@@ -180,14 +185,17 @@ public static class CartoesDoApp
         var subtitulo = string.Join(" · ", new[] { dia, jogo.Rodada is { } r ? $"Rodada {r}" : "", $"{jogo.Presentes} jogaram" }
             .Where(x => x.Length > 0));
         return new CartaoCompartilhado(CartaoCompartilhado.TipoResultado, "Resultado", subtitulo, CartaoCompartilhado.Pelada,
-            $"Como foi o jogo{(dia.Length > 0 ? $" de {dia}" : "")}, no AFC Cartola:", Arquivo("resultado"),
+            $"Como foi o jogo{(dia.Length > 0 ? $" de {dia}" : "")}, no Rivvals:", Arquivo("resultado"),
             Placar: placar, Linhas: gols, Destaques: destaques,
             Destaque: destaques.Count == 0 && jogo.Gols == 0 ? "Jogo sem gols" : null);
     }
 
     // ===================================================================== Atleta
-    /// <summary>Os números de um atleta nas súmulas do período: jogos, vitórias, gols, aproveitamento e cada lance.</summary>
-    public static CartaoCompartilhado? DoAtleta(AtletaEstatistica a, string periodo)
+    /// <summary>
+    /// O cartão de um atleta nas súmulas do período: a foto, jogos, vitórias, gols e aproveitamento, o campo com as
+    /// posições dele, o radar e os principais lances. Com a tela, entram o radar e a nota da temporada.
+    /// </summary>
+    public static CartaoCompartilhado? DoAtleta(AtletaEstatistica a, string periodo, TelaEstatisticas? tela = null)
     {
         if (a.Jogos == 0)
             return null;
@@ -205,17 +213,23 @@ public static class CartoesDoApp
             .Select(t =>
             {
                 var total = a.Lance(t.Chave);
-                var media = (decimal)total / a.Jogos;
+                var media = (decimal)a.PorJogo(t.Chave);
                 return new LinhaNoCartao("", null, t.Nome, $"{Formato.Media(media)} por jogo", total.ToString(),
                     IconeLance.CorDe(t.Chave));
             })
-            .Take(9)
+            .Take(4)
             .ToList();
 
-        return new CartaoCompartilhado(CartaoCompartilhado.TipoResultado, a.Nome,
+        var notas = tela is null ? null : AtributosDoAtleta.Do(tela, a);
+        var radar = AtributosDoAtleta.Lista.Select((x, i) => new EixoNoCartao(x.Sigla, x.Nome, notas?[i])).ToList();
+        var nota = tela is not null && NotaDaTemporada.Do(tela, a) is double n ? n.ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) : null;
+        var foto = CartaoCompartilhado.Vaga(a.Nome, a.FotoUrl, a.Posicoes.FirstOrDefault(), null, null, null, false);
+        var atleta = new AtletaNoCartao(foto, a.Posicoes.Where(p => p != "TEC").ToList(), radar, nota);
+
+        return new CartaoCompartilhado(CartaoCompartilhado.TipoAtleta, a.Nome,
             $"{a.Vitorias}V {a.Empates}E {a.Derrotas}D · {periodo}", CartaoCompartilhado.Pelada,
-            $"Meus números no AFC Cartola ({periodo}): {Vezes(a.Jogos, "jogo", "jogos")} e {Vezes(a.Lance(LancesSumula.Gol), "gol", "gols")}.",
-            Arquivo("estatisticas"), Linhas: linhas, Numeros: numeros);
+            $"Meus números no Rivvals ({periodo}): {Vezes(a.Jogos, "jogo", "jogos")} e {Vezes(a.Lance(LancesSumula.Gol), "gol", "gols")}.",
+            Arquivo("estatisticas"), Linhas: linhas, Numeros: numeros, Atleta: atleta);
     }
 
     // ===================================================================== Times
@@ -234,7 +248,7 @@ public static class CartoesDoApp
         var subtitulo = string.Join(" · ", new[] { dia, rodada is { } r ? $"Rodada {r}" : "", $"{vermelho.Count} x {amarelo.Count}" }
             .Where(x => x.Length > 0));
         return new CartaoCompartilhado(CartaoCompartilhado.TipoTimes, "Times de hoje", subtitulo, CartaoCompartilhado.Pelada,
-            $"Os times{(dia.Length > 0 ? $" de {dia}" : "")}, no AFC Cartola:", Arquivo("times"),
+            $"Os times{(dia.Length > 0 ? $" de {dia}" : "")}, no Rivvals:", Arquivo("times"),
             Times: times, Proximo: banco is { Count: > 0 } ? banco.ToList() : null);
     }
 
@@ -245,6 +259,6 @@ public static class CartoesDoApp
         if (linhas.Count == 0)
             return null;
         return new CartaoCompartilhado(CartaoCompartilhado.TipoRanking, titulo, subtitulo, CartaoCompartilhado.Pelada,
-            $"{titulo} do AFC Cartola:", Arquivo(nome), Linhas: linhas.ToList(), Destaque: destaque);
+            $"{titulo} do Rivvals:", Arquivo(nome), Linhas: linhas.ToList(), Destaque: destaque);
     }
 }

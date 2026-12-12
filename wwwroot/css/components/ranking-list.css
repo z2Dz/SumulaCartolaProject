@@ -42,6 +42,23 @@
     min-width: 0;
 }
 
+/* "Patrimônio R$ 104,20 ▲ R$ 4,20" embaixo do nome (Models/Patrimonio) */
+.rk-patrimonio {
+    color: var(--suave);
+    font-size: .75rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+    .rk-patrimonio strong {
+        color: var(--texto, inherit);
+        font-weight: 700;
+    }
+
+    .rk-patrimonio .subiu { color: var(--acento); font-weight: 700; }
+    .rk-patrimonio .caiu { color: #ef5350; font-weight: 700; }
+
 .rk-faixa {
     align-self: flex-start;
     margin-top: .2rem;
@@ -236,6 +253,17 @@
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* com "Ordenar por" um lance: a quantidade ao lado da posição */
+.rk-at-lance {
+    padding: .1rem .45rem;
+    border-radius: 999px;
+    background: rgba(25, 201, 138, .15);
+    color: #19C98A;
+    font-weight: 800;
+    font-size: .8rem;
     white-space: nowrap;
 }
 

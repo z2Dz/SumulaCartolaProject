@@ -47,6 +47,20 @@
             </div>
         </div>
 
+        @* A PRESENÇA (11/12/2026): quem já está com a presença confirmada na próxima partida (a chegada do admin).
+           Filtro Todos | Confirmados e, no cartão, o símbolo no canto de cima: verde confirmado, cinza não.
+           Na vaga de técnico não aparece (técnico não marca chegada). *@
+        @if (MostrarPresenca)
+        {
+            <div class="pn-presenca-filtro">
+                <span class="pn-presenca-rotulo">Presença</span>
+                <div class="pn-ordem-vaga" role="group" aria-label="Filtrar pela presença">
+                    <button type="button" class="@(soConfirmados ? "" : "na-ordem")" aria-pressed="@(!soConfirmados)" @onclick="() => soConfirmados = false">Todos</button>
+                    <button type="button" class="@(soConfirmados ? "na-ordem" : "")" aria-pressed="@soConfirmados" @onclick="() => soConfirmados = true">Confirmados (@Disponiveis.Count(Confirmado))</button>
+                </div>
+            </div>
+        }
+
         @* OS CARTÕES (como a Panela do Rivvals): a foto na coluna da esquerda; o nome grande em maiúsculas com as
            posições; ÚLTIMA · MÉDIA · NA RODADA (a alta/queda do preço); o preço e o botão ESCALAR.
            Quem já está na vaga: borda verde, ✓ e "ESCALADO"; quem não cabe no saldo: apagado e "SEM SALDO". *@
@@ -58,6 +72,25 @@
                 var estaAqui = Atual?.Id == at.Id;
                 var variacao = at.Valor - (at.ValorAntesUltimo ?? at.Valor);
                 <li class="pn-cartao-vaga @(estaAqui ? "aqui" : "") @(semSaldo ? "sem-saldo" : "")" @key="at.Id">
+                    @if (MostrarPresenca)
+                    {
+                        var ok = Confirmado(at);
+                        <span class="pn-presenca @(ok ? "confirmada" : "")" role="img"
+                              aria-label="@(ok ? "Presença confirmada" : "Presença não confirmada")" title="@(ok ? "Presença confirmada" : "Presença não confirmada")">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="9" cy="7.5" r="3.5" />
+                                <path d="M2.5 20c.6-3.6 3.3-5.8 6.5-5.8s5.9 2.2 6.5 5.8" />
+                                @if (ok)
+                                {
+                                    <path d="m15.5 11.5 2.2 2.2 4.3-4.6" />
+                                }
+                                else
+                                {
+                                    <path d="M16.5 11.5h5" />
+                                }
+                            </svg>
+                        </span>
+                    }
                     <span class="pn-foto-vaga"><FotoAtleta Atleta="at" Posicao="Posicao" Tamanho="96" /></span>
                     <div class="pn-corpo-vaga">
                         <p class="pn-nome-vaga">
@@ -103,6 +136,10 @@
         {
             <p class="suave">Nenhum atleta disponível para esta posição.</p>
         }
+        else if (MostrarPresenca && soConfirmados && !Disponiveis.Any(Confirmado))
+        {
+            <p class="suave">Ninguém desta posição está com a presença confirmada ainda.</p>
+        }
     }
 </aside>
 
@@ -118,6 +155,12 @@
     [Parameter] public EventCallback OnCapitao { get; set; }
     [Parameter] public EventCallback OnExtrato { get; set; }
     [Parameter] public EventCallback<AtletaEscalavel> OnEscolher { get; set; }
+    /// <summary>Os ids com a presença confirmada na próxima partida. Null = sem a informação (sem símbolo e sem filtro).</summary>
+    [Parameter] public IReadOnlySet<string>? Presentes { get; set; }
+
+    private bool soConfirmados;
+    private bool MostrarPresenca => Presentes is not null && Posicao != PosicaoCampo.Tecnico;
+    private bool Confirmado(AtletaEscalavel a) => Presentes?.Contains(a.Id) == true;
 
     private static readonly (string, string)[] Ordens = { ("media", "Média"), ("valor", "Valor"), ("ultima", "Última") };
     private string ordem = "media";
@@ -126,12 +169,17 @@
     private bool SemSaldo(AtletaEscalavel a) =>
         a.Id != Atual?.Id && a.Valor - (Atual?.Valor ?? 0) > Restante;
 
-    private IEnumerable<AtletaEscalavel> Ordenados() => ordem switch
+    private IEnumerable<AtletaEscalavel> Ordenados()
     {
-        "valor" => Disponiveis.OrderByDescending(a => a.Valor),
-        "ultima" => Disponiveis.OrderByDescending(a => Ultima(a) ?? decimal.MinValue),
-        _ => Disponiveis.OrderByDescending(a => a.Media)
-    };
+        // o que está na vaga continua aparecendo mesmo sem presença confirmada (para poder trocar ou remover)
+        var lista = MostrarPresenca && soConfirmados ? Disponiveis.Where(a => Confirmado(a) || a.Id == Atual?.Id) : Disponiveis;
+        return ordem switch
+        {
+            "valor" => lista.OrderByDescending(a => a.Valor),
+            "ultima" => lista.OrderByDescending(a => Ultima(a) ?? decimal.MinValue),
+            _ => lista.OrderByDescending(a => a.Media)
+        };
+    }
 
     // na vaga de técnico vale a pontuação de técnico (média do time; 0 se ele jogou a partida)
     private decimal? Ultima(AtletaEscalavel a) => Posicao == PosicaoCampo.Tecnico ? a.PontosTecnico : a.UltimaPontuacao;

@@ -1,0 +1,78 @@
+@*
+    A MEDALHA de uma conquista (trazida do Rivvals). Moldura "anel de progresso": o aro enche pelo nível (1/3 bronze,
+    2/3 prata, cheio no ouro; cheio e verde nas de uma vez só). Ainda não ganha: só o trilho, em cinza.
+    O desenho do meio é wwwroot/img/medalhas/<icone>.webp usado como máscara (o CSS pinta na cor do nível).
+    As medalhas da votação ("voto_<categoria>") usam o próprio cartão da votação, com três pontinhos do nível embaixo.
+    Uso: <Medalha Icone="@c.Icone" Nivel="@c.Nivel" ComNiveis="@(c.Tipo == CatalogoDeConquistas.Niveis)" />
+*@
+
+@if (Categoria is { } categoria)
+{
+    <span class="medalha medalha-votacao @Classe" aria-hidden="true">
+        <CartaoDeVoto Chave="@categoria" Tamanho="TamanhoCartaoDeVoto.Ajustado" Apagado="@(Nivel == 0)" />
+        <span class="md-pontos">
+            @for (var i = 1; i <= 3; i++)
+            {
+                <span class="@(i <= Nivel ? "cheio" : "")"></span>
+            }
+        </span>
+    </span>
+}
+else
+{
+    <span class="medalha @Classe" aria-hidden="true">
+        <svg viewBox="0 0 48 48" focusable="false">
+            <circle class="md-trilho" cx="24" cy="24" r="21" />
+            @if (Arco > 0)
+            {
+                <circle class="md-arco" cx="24" cy="24" r="21" pathLength="100" transform="rotate(-90 24 24)"
+                        stroke-dasharray="@Arco.ToString(System.Globalization.CultureInfo.InvariantCulture) 100" />
+            }
+            @if (Imagem is null)
+            {
+                <g class="md-desenho" transform="translate(12 12)">
+                    @if (Icone == "chama")
+                    {
+                        <path d="M12 3.5c.6 3.6 5.5 5.6 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4 2.2-5.6.9 1.3 1.6 2.6 1.6 4 1.4-1.8 2-4.9 1.7-8.9z" />
+                    }
+                    else
+                    {
+                        <path d="M12 3.5l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.4l-5.1 2.7 1-5.6-4.1-4 5.7-.8z" />
+                    }
+                </g>
+            }
+        </svg>
+        @if (Imagem is { } imagem)
+        {
+            <span class="md-imagem" style="-webkit-mask-image: url('@imagem'); mask-image: url('@imagem');"></span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Icone { get; set; } = "";
+    /// <summary>0 = ainda não ganhou.</summary>
+    [Parameter] public int Nivel { get; set; }
+    /// <summary>Medalha de bronze, prata e ouro (senão, ganhou = verde).</summary>
+    [Parameter] public bool ComNiveis { get; set; }
+
+    private static readonly HashSet<string> ComDesenho =
+    [
+        "estreia", "primeiro_gol", "goleador", "garcom", "presenca", "vencedor",
+        "artilheiro_do_jogo", "artilheiro_do_mes", "xerife", "muralha", "hat_trick", "jogo_limpo", "invicto",
+    ];
+
+    private string? Categoria => Icone.StartsWith("voto_") ? Icone[5..] : null;
+    private string? Imagem => ComDesenho.Contains(Icone) ? $"img/medalhas/{Icone}.webp" : null;
+
+    private double Arco => Nivel switch { <= 0 => 0, _ when !ComNiveis => 100, 1 => 30, 2 => 63, _ => 100 };
+
+    private string Classe => Nivel switch
+    {
+        0 => "md-apagada",
+        _ when !ComNiveis => "md-especial",
+        1 => "md-bronze",
+        2 => "md-prata",
+        _ => "md-ouro",
+    };
+}

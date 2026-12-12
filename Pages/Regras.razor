@@ -7,7 +7,7 @@
     Os números vêm de Models/RegrasPontuacao, Valorizacao e Torcida (que espelham o banco).
 *@
 
-<PageTitle>Regras · Cartola dos Amigos</PageTitle>
+<PageTitle>Regras · Rivvals by AFC</PageTitle>
 
 <div class="pagina regras-pag">
     <h1>Regras</h1>
@@ -75,7 +75,7 @@
     <section class="regras-bloco" id="escalacao" aria-labelledby="t-esc">
         <h2 id="t-esc">Escalação</h2>
         <ul class="regras-texto">
-            <li>Você tem <strong>@Formato.Moeda(Valorizacao.Orcamento)</strong> para montar o time: o preço dos escalados não pode passar disso.</li>
+            <li>O preço dos escalados não pode passar do seu <strong>patrimônio</strong>, que começa em <strong>@Formato.Moeda(Patrimonio.Inicial)</strong> (veja em <a href="regras#valorizacao">Valorização</a>).</li>
             <li>Preencha todas as vagas do campo, escolha o técnico e um <strong>capitão</strong>: os pontos do capitão valem <strong>×@RegrasPontuacao.MultiplicadorCapitao.ToString("0.#", new System.Globalization.CultureInfo("pt-BR"))</strong>.</li>
             <li>O mercado fecha quando a partida começa. A escalação só vale se foi salva antes disso.</li>
             <li>Os pontos do seu time na rodada são a soma dos pontos dos escalados (o capitão com o bônus) mais os do técnico.</li>
@@ -99,6 +99,13 @@
             <li>A variação é de <strong>@Formato.Moeda(Valorizacao.ReaisPorPonto)</strong> por ponto de diferença, no máximo <strong>@((Valorizacao.LimitePorRodada * 100).ToString("0"))%</strong> do valor do atleta por rodada.</li>
             <li>No primeiro jogo ainda não há média para comparar: o preço não muda.</li>
             <li>Nenhum atleta fica abaixo de <strong>@Formato.Moeda(Valorizacao.ValorMinimo)</strong>.</li>
+        </ul>
+
+        <h3>Patrimônio</h3>
+        <ul class="regras-texto">
+            <li>O seu patrimônio é o quanto você tem para escalar. Ele começa em <strong>@Formato.Moeda(Patrimonio.Inicial)</strong>.</li>
+            <li>Depois de cada rodada que contou para você, ele soma o quanto os atletas que você escalou nela <strong>valorizaram</strong> (ou tira o quanto desvalorizaram). O técnico não conta: ele é grátis.</li>
+            <li>Fica sempre entre <strong>@Formato.Moeda(Patrimonio.Minimo)</strong> e <strong>@Formato.Moeda(Patrimonio.Maximo)</strong>.</li>
         </ul>
     </section>
 

@@ -7,6 +7,7 @@
 @inject ServicoHistorico Historico
 @inject ServicoTemporada Temporada
 @inject ServicoEstatisticas Estatisticas
+@inject ServicoVotacao Votacao
 @inject NavigationManager Nav
 
 @*
@@ -20,7 +21,7 @@
         (cada uma abre a prévia de antes), as conquistas como medalhas (com o quanto falta) e os atalhos para editar.
 *@
 
-<PageTitle>Perfil · Cartola dos Amigos</PageTitle>
+<PageTitle>Perfil · Rivvals by AFC</PageTitle>
 
 <div class="pagina clube perfil">
     @* ===== o topo: quem é ===== *@
@@ -105,6 +106,73 @@
     </div>
 }
 
+@* A explicação de uma medalha *@
+@if (medalhaAberta is { } ma)
+{
+    <div class="previa-fundo" @onclick="() => medalhaAberta = null">
+        <div class="previa pt-janela" role="dialog" aria-modal="true" aria-label="@ma.Nome" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Medalha</h3>
+                <button type="button" class="adm-icone" @onclick="() => medalhaAberta = null" aria-label="Fechar">✕</button>
+            </div>
+            <div class="md-detalhe">
+                <Medalha Icone="@ma.Icone" Nivel="@ma.Nivel" ComNiveis="@(ma.Tipo == CatalogoDeConquistas.Niveis)" />
+                <h4>@ma.Nome</h4>
+                <p class="suave">@ma.Descricao</p>
+                <p><strong>@Vitrine.Resumo(ma)</strong></p>
+                @if (ma.Tipo == CatalogoDeConquistas.Niveis && MetasDe(ma) is { } metas)
+                {
+                    <p class="suave">Bronze @metas[0] · Prata @metas[1] · Ouro @metas[2]</p>
+                }
+                @if (ma.Requisito is not null)
+                {
+                    <p class="suave">@ma.Requisito</p>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@* Escolher as medalhas da carta: só as ganhas; a ordem é a dos toques *@
+@if (editandoMedalhas)
+{
+    <div class="previa-fundo" @onclick="() => { if (!salvandoMedalhas) editandoMedalhas = false; }">
+        <div class="previa pt-janela" role="dialog" aria-modal="true" aria-label="Medalhas à mostra" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Medalhas à mostra</h3>
+                <button type="button" class="adm-icone" disabled="@salvandoMedalhas" @onclick="() => editandoMedalhas = false" aria-label="Fechar">✕</button>
+            </div>
+            <p class="suave md-explica">Escolha até @Vitrine.Maximo, na ordem em que quer que apareçam. Quem abre o seu perfil vê só estas.</p>
+            @if (erroMedalhas is not null)
+            {
+                <div class="erro" role="alert">@erroMedalhas</div>
+            }
+            <ul class="md-grade">
+                @foreach (var m in MinhasMedalhas.Where(x => x.Nivel > 0))
+                {
+                    var posicao = escolhidas.IndexOf(m.Chave);
+                    var cheia = posicao < 0 && escolhidas.Count >= Vitrine.Maximo;
+                    <li @key="m.Chave">
+                        <button type="button" class="md-item @(posicao >= 0 ? "escolhida" : "") @(cheia ? "sem-vaga" : "")"
+                                aria-pressed="@(posicao >= 0 ? "true" : "false")" disabled="@salvandoMedalhas" @onclick="() => AlternarMedalha(m.Chave)">
+                            @if (posicao >= 0)
+                            {
+                                <span class="md-ordem">@(posicao + 1)</span>
+                            }
+                            <Medalha Icone="@m.Icone" Nivel="@m.Nivel" ComNiveis="@(m.Tipo == CatalogoDeConquistas.Niveis)" />
+                            <strong>@m.Nome</strong>
+                            <small>@Vitrine.Resumo(m)</small>
+                        </button>
+                    </li>
+                }
+            </ul>
+            <div class="md-acoes">
+                <button type="button" class="botao" disabled="@salvandoMedalhas" @onclick="SalvarMedalhas">@(salvandoMedalhas ? "Salvando…" : "Salvar")</button>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     // ===================================================================== EU
     private RenderFragment AbaEu => __builder =>
@@ -141,7 +209,12 @@
         <div class="pf-eu">
             <aside class="pf-eu-carta">
                 <CartaDoJogador Nome="@meu.Nome" FotoUrl="@meu.FotoUrl" Posicoes="meu.Posicoes" Notas="notas"
-                                Escudo="Provedor.Perfil?.Escudo" Numeros="NumerosDaCarta">
+                                Escudo="Provedor.Perfil?.Escudo" Numeros="NumerosDaCarta"
+                                Medalhas="MinhaVitrine" OnMedalha="m => medalhaAberta = m">
+                    @if (MinhasMedalhas.Any(m => m.Nivel > 0))
+                    {
+                        <button type="button" class="cj-link" @onclick="AbrirEditorDeMedalhas">Escolher medalhas</button>
+                    }
                     @if (string.IsNullOrWhiteSpace(meu.FotoUrl) || Silhuetas.EhSilhueta(meu.FotoUrl))
                     {
                         <button type="button" class="cj-link" @onclick="() => { erroSilhueta = null; escolhendoSilhueta = true; }">Escolher silhueta</button>
@@ -150,7 +223,7 @@
                 </CartaDoJogador>
                 @if (notas is null)
                 {
-                    <p class="suave pf-eu-nota">As notas da carta saem dos jogos marcados lance a lance na súmula do app@(anoSel == 0 ? "" : $" em {anoSel}").</p>
+                    <p class="suave pf-eu-nota">As notas da carta saem dos lances das súmulas (gols, assistências e cartões de todas; passes, desarmes e defesas das marcadas lance a lance no app)@(anoSel == 0 ? "" : $" em {anoSel}").</p>
                 }
             </aside>
             <div class="pf-eu-ficha">
@@ -170,8 +243,40 @@
                            Logado="true" OnTrocarAno="TrocarAno" MostrarCabeca="false" />
 
                 <a class="pf-link" href="estatisticas">Ver a tabela de gols da pelada ›</a>
+
+                @* AS MEDALHAS (migração 0014, trazidas do Rivvals): todas, de todas as temporadas. Só o dono vê a grade toda;
+                   quem abre o perfil dele vê só as da carta (a vitrine). *@
+                @if (MinhasMedalhas.Count > 0)
+                {
+                    var possiveis = MinhasMedalhas.Where(m => m.Possivel).ToList();
+                    var deAntes = MinhasMedalhas.Where(m => !m.Possivel).ToList();
+                    <h3 class="md-secao">Medalhas <small>@possiveis.Count(m => m.Nivel > 0) de @possiveis.Count</small></h3>
+                    <p class="suave md-explica">Contam todas as temporadas. Escolha até @Vitrine.Maximo para deixar à mostra na sua carta.</p>
+                    @GradeDeMedalhas(possiveis)
+                    @if (deAntes.Count > 0)
+                    {
+                        <h3 class="md-secao">Ganhas em votações desligadas</h3>
+                        @GradeDeMedalhas(deAntes)
+                    }
+                }
             </div>
         </div>
+    };
+
+    private RenderFragment GradeDeMedalhas(List<Conquista> lista) => __builder =>
+    {
+        <ul class="md-grade">
+            @foreach (var m in lista.OrderByDescending(x => x.Nivel > 0))
+            {
+                <li @key="m.Chave">
+                    <button type="button" class="md-item @(m.Nivel > 0 ? "ganha" : "")" @onclick="() => medalhaAberta = m">
+                        <Medalha Icone="@m.Icone" Nivel="@m.Nivel" ComNiveis="@(m.Tipo == CatalogoDeConquistas.Niveis)" />
+                        <strong>@m.Nome</strong>
+                        <small>@Vitrine.Resumo(m)</small>
+                    </button>
+                </li>
+            }
+        </ul>
     };
 
     // ===================================================================== MEU CLUBE
@@ -623,6 +728,53 @@
     private int anoSel = DateTime.Now.Year;   // 0 = Geral
 
     private bool escolhendoSilhueta, salvandoSilhueta;
+
+    // ----- As medalhas (migração 0014) -----
+    private QuadroDeMedalhas? quadro;
+    private Conquista? medalhaAberta;
+    private bool editandoMedalhas, salvandoMedalhas;
+    private List<string> escolhidas = new();
+    private string? erroMedalhas;
+
+    private List<Conquista> MinhasMedalhas => meu is not null && quadro is not null ? quadro.De(meu.Id) : new();
+
+    // Depois de salvar, a escolha nova (até o quadro ser recarregado)
+    private List<string>? vitrineSalva;
+    private List<Conquista>? MinhaVitrine => meu is null || quadro is null ? null
+        : Vitrine.Mostrar(MinhasMedalhas, vitrineSalva ?? quadro.Escolhidas(meu.Id));
+
+    private static int[]? MetasDe(Conquista c) =>
+        CatalogoDeConquistas.Todas.FirstOrDefault(d => d.Chave == c.Chave)?.Metas is { Length: 3 } m ? m : null;
+
+    private void AbrirEditorDeMedalhas()
+    {
+        escolhidas = (MinhaVitrine ?? new()).Select(m => m.Chave).ToList();
+        erroMedalhas = null;
+        editandoMedalhas = true;
+    }
+
+    private void AlternarMedalha(string chave)
+    {
+        if (!escolhidas.Remove(chave) && escolhidas.Count < Vitrine.Maximo) escolhidas.Add(chave);
+    }
+
+    private async Task SalvarMedalhas()
+    {
+        salvandoMedalhas = true;
+        erroMedalhas = await Votacao.SalvarVitrineAsync(escolhidas);
+        salvandoMedalhas = false;
+        if (erroMedalhas is null)
+        {
+            vitrineSalva = escolhidas.ToList();
+            editandoMedalhas = false;
+        }
+    }
+
+    private async Task CarregarMedalhas()
+    {
+        try { quadro = await Votacao.MedalhasAsync(); }
+        catch (Exception) { quadro = null; }
+    }
     private string? erroSilhueta;
 
     private HistoricoArtilheiro? MeuHistorico => meu is null ? null : jogadoresHist.FirstOrDefault(j => j.AtletaId == meu.Id);
@@ -701,7 +853,7 @@
                 try { (jogadoresHist, golsHist) = await hist; }
                 catch (Exception) { erroEu = "Não foi possível carregar o seu histórico de gols."; }
                 try { resumos = await res; } catch (Exception) { resumos = new(); }
-                await CarregarTela();
+                await Task.WhenAll(CarregarTela(), CarregarMedalhas());
             }
         }
         catch (Exception) { erroEu = "Não foi possível carregar o seu atleta."; }
