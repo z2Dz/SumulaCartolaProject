@@ -64,15 +64,36 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         }
         if (jogos.Count == 0) return new(jogos, new(), new());
 
-        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO
-        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(150).Select(async bloco =>
-                (await supabase.From<TemporadaJogoAtletaDb>().Filter("jogo_id", Operator.In, bloco.ToList()).Get()).Models)))
+        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO.
+        // O Supabase devolve no máximo 1000 linhas por pedido: antes, 150 jogos (~20 atletas cada) passavam disso e
+        // o resto vinha cortado SEM aviso (faltavam súmulas do começo do ano nas listas e estatísticas).
+        // Agora: blocos menores e, dentro de cada bloco, página por página até acabar.
+        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(40).Select(LinhasDoBlocoAsync)))
             .SelectMany(x => x).ToList();
         var ids = linhas.Select(l => l.AtletaId).Distinct().Select(id => (object)id.ToString());
         var cadastro = (await Task.WhenAll(ids.Chunk(80).Select(async bloco =>
                 (await supabase.From<AtletaDaFichaDb>().Filter("id", Operator.In, bloco.ToList()).Get()).Models)))
             .SelectMany(x => x).GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First());
         return new(jogos, linhas, cadastro);
+    }
+
+    /// <summary>Todas as linhas (atleta por jogo) de um bloco de jogos de papel, página por página (1000 por vez).</summary>
+    private async Task<List<TemporadaJogoAtletaDb>> LinhasDoBlocoAsync(object[] bloco)
+    {
+        const int Pagina = 1000;
+        var todas = new List<TemporadaJogoAtletaDb>();
+        for (var de = 0; ; de += Pagina)
+        {
+            var pagina = (await supabase.From<TemporadaJogoAtletaDb>()
+                .Filter("jogo_id", Operator.In, bloco.ToList())
+                .Order("jogo_id", Ordering.Ascending)
+                .Order("atleta_id", Ordering.Ascending)
+                .Range(de, de + Pagina - 1)
+                .Get()).Models;
+            todas.AddRange(pagina);
+            if (pagina.Count < Pagina) break;
+        }
+        return todas;
     }
 
     /// <summary>Ano null = todas as temporadas. Guardado por uns minutos (não altere a tela devolvida).</summary>

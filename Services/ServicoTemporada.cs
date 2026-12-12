@@ -52,9 +52,28 @@ public class ServicoTemporada(Supabase.Client supabase)
 
     public async Task<(List<TemporadaJogoDb> Jogos, List<TemporadaJogoAtletaDb> Jogadores)> ManualAsync()
     {
-        var j = await supabase.From<TemporadaJogoDb>().Range(0, 4999).Get();
-        var a = await supabase.From<TemporadaJogoAtletaDb>().Range(0, 4999).Get();
-        return (j.Models, a.Models);
+        // O Supabase devolve no máximo 1000 linhas por pedido (o Range(0, 4999) de antes era cortado em 1000 sem aviso):
+        // busca página por página, as duas tabelas ao mesmo tempo.
+        var tJogos = TodasAsync(de => supabase.From<TemporadaJogoDb>().Order("id", Supabase.Postgrest.Constants.Ordering.Ascending)
+            .Range(de, de + 999).Get());
+        var tJogadores = TodasAsync(de => supabase.From<TemporadaJogoAtletaDb>()
+            .Order("jogo_id", Supabase.Postgrest.Constants.Ordering.Ascending)
+            .Order("atleta_id", Supabase.Postgrest.Constants.Ordering.Ascending)
+            .Range(de, de + 999).Get());
+        return (await tJogos, await tJogadores);
+    }
+
+    private static async Task<List<T>> TodasAsync<T>(Func<int, Task<Supabase.Postgrest.Responses.ModeledResponse<T>>> pagina)
+        where T : Supabase.Postgrest.Models.BaseModel, new()
+    {
+        var todas = new List<T>();
+        for (var de = 0; ; de += 1000)
+        {
+            var parte = (await pagina(de)).Models;
+            todas.AddRange(parte);
+            if (parte.Count < 1000) break;
+        }
+        return todas;
     }
 
     public async Task<long> SalvarJogoAsync(long? id, DateTime data, string? obs, IEnumerable<LinhaJogoEd> linhas)
