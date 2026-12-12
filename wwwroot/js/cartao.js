@@ -1508,6 +1508,7 @@ async function corpoRetro(c, k) {
         else if (b.tipo === 'placar') await retroPlacar(c, b, y, h);
         else if (b.tipo === 'craque') await retroCraque(c, b, y, gradeH);
         else if (b.tipo === 'linhas') await retroLinhas(c, b.linhas || [], y, linhaH);
+        else if (b.tipo === 'mini') await retroMini(c, b.linhas || [], b.colunas || 2, y, linhaH);
         else if (b.tipo === 'duelo') await retroDuelo(c, b, y, h);
         else if (b.tipo === 'calendario') await retroCalendario(c, b.meses || [], b.colunas || 3, y, gradeH);
         y += h + RETRO_ESPACO + folga;
@@ -1525,6 +1526,7 @@ function alturaDoBloco(b, linhaH, gradeH) {
         case 'placar': return 230;
         case 'craque': { const n = linhasDaGrade((b.itens || []).length); return 320 + 24 + n * gradeH + (n - 1) * 14; }
         case 'linhas': { const n = (b.linhas || []).length; return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
+        case 'mini': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 2)); return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'duelo': return 170;
         case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
         default: return 0;
@@ -1637,16 +1639,24 @@ async function retroLinhas(c, linhas, y0, h) {
         await retroLinha(c, l, M, y0 + i * (h + RETRO_LINHA_ESPACO), L - 2 * M, h);
 }
 
+// Os quadradinhos em colunas ("mini"): as mesmas linhas, em cartões menores lado a lado
+async function retroMini(c, linhas, colunas, y0, h) {
+    const espaco = 14, w = (L - 2 * M - espaco * (colunas - 1)) / colunas;
+    for (const [i, l] of linhas.entries())
+        await retroLinha(c, l, M + (i % colunas) * (w + espaco), y0 + Math.floor(i / colunas) * (h + RETRO_LINHA_ESPACO), w, h);
+}
+
 async function retroLinha(c, l, x, y, w, h) {
     painel(c, x, y, w, h, 24);
+    const estreito = w < 700;   // o cartão menor da grade "mini"
     const ruim = !!l.ruim;
     const corCat = ruim ? '#FF7B7F' : cor('--rv-destaque');
-    const r = Math.round(h * 0.36), cy = y + h / 2;
-    let px = x + 18;
+    const r = Math.round(h * (estreito ? 0.3 : 0.36)), cy = y + h / 2;
+    let px = x + (estreito ? 14 : 18);
 
     if (l.posicao) {
-        escrever(c, l.posicao, px + 16, cy + 22, { fonte: '700 60px "Barlow Condensed"', cor: l.corPosicao || cor('--rv-texto'), max: 40, alinhar: 'center' });
-        px += 44;
+        escrever(c, l.posicao, px + (estreito ? 10 : 16), cy + (estreito ? 15 : 22), { fonte: `700 ${estreito ? 42 : 60}px "Barlow Condensed"`, cor: l.corPosicao || cor('--rv-texto'), max: 40, alinhar: 'center' });
+        px += estreito ? 28 : 44;
     }
 
     const fotos = l.fotos || [];
@@ -1658,11 +1668,14 @@ async function retroLinha(c, l, x, y, w, h) {
         await retroIcone(c, l, px + r, cy, r * 0.82);
         fimFotos = px + lado;
     } else {
+        // Várias fotos (os que fizeram o mesmo lance): uma por cima da outra; as que não cabem viram "+N"
         const centros = [];
-        if (fotos.length === 1) centros.push(px + r);
+        const mostrar = l.contra ? fotos.slice(0, 2) : fotos.slice(0, estreito ? 3 : 4);
+        const sobra = fotos.length - mostrar.length;
+        if (mostrar.length === 1) centros.push(px + r);
         else if (l.contra) centros.push(px + r, px + r * 3 + 40);
-        else centros.push(px + r, px + r * 2.45);
-        for (const [j, v] of fotos.entries()) {
+        else { const passo = mostrar.length === 2 ? r * 1.45 : r * 1.2; mostrar.forEach((_, j) => centros.push(px + r + j * passo)); }
+        for (const [j, v] of mostrar.entries()) {
             const cx = centros[j];
             bolinha(c, cx, cy, r + 5, cor('--rv-fundo'));
             await foto(c, v, cx, cy, r);
@@ -1674,32 +1687,40 @@ async function retroLinha(c, l, x, y, w, h) {
         }
         if (l.contra && fotos.length > 1)
             escrever(c, 'x', px + r * 2 + 20, cy + 12, { fonte: '700 36px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 40, alinhar: 'center' });
+        if (sobra > 0) {
+            const sx = centros[centros.length - 1] + r * 1.2;
+            bolinha(c, sx, cy, r * 0.7 + 4, cor('--rv-fundo'));
+            bolinha(c, sx, cy, r * 0.7, '#173A2C');
+            escrever(c, `+${sobra}`, sx, cy + r * 0.25, { fonte: `700 ${Math.round(r * 0.7)}px "Barlow Condensed"`, cor: cor('--rv-texto'), max: r * 1.3, alinhar: 'center' });
+            centros.push(sx + r * 0.7 - r);
+        }
         // O ícone no canto da última foto
-        const ultimo = centros[fotos.length - 1];
+        const ultimo = centros[mostrar.length - 1];
         if (l.lance || l.medalha || l.voto) {
             const br = Math.round(r * 0.42), bx = ultimo + r * 0.74, by = cy + r * 0.7;
             bolinha(c, bx, by, br + 3, cor('--rv-fundo'));
             bolinha(c, bx, by, br, '#0E1A15');
             await retroIcone(c, l, bx, by, br * 0.78);
         }
-        fimFotos = ultimo + r;
+        fimFotos = centros[centros.length - 1] + r;
     }
 
     // O número à direita
-    const vx = x + w - 26;
-    c.font = `700 ${Math.round(h * 0.5)}px "Barlow Condensed"`;
-    const larguraValor = Math.max(c.measureText(l.valor || '').width, 80);
-    escrever(c, l.valor || '', vx, cy + (l.unidade ? h * 0.1 : h * 0.18), { fonte: `700 ${Math.round(h * 0.5)}px "Barlow Condensed"`, cor: cor('--rv-texto'), max: 240, alinhar: 'right' });
-    if (l.unidade) escrever(c, l.unidade, vx, cy + h * 0.33, { fonte: '500 22px "Barlow"', cor: cor('--rv-texto-suave'), max: 250, alinhar: 'right' });
+    const vx = x + w - (estreito ? 18 : 26);
+    const fonteValor = `700 ${Math.round(h * (estreito ? 0.4 : 0.5))}px "Barlow Condensed"`, maxValor = estreito ? w * 0.3 : 240;
+    c.font = fonteValor;
+    const larguraValor = l.valor ? Math.max(c.measureText(l.valor).width, estreito ? 40 : 80) : 0;
+    escrever(c, l.valor || '', vx, cy + (l.unidade ? h * 0.1 : h * 0.18), { fonte: fonteValor, cor: cor('--rv-texto'), max: maxValor, alinhar: 'right' });
+    if (l.unidade && l.valor) escrever(c, l.unidade, vx, cy + h * 0.33, { fonte: `500 ${estreito ? 17 : 22}px "Barlow"`, cor: cor('--rv-texto-suave'), max: estreito ? w * 0.32 : 250, alinhar: 'right' });
 
     // A categoria e o nome
-    const tx = fimFotos + 26, max = vx - Math.min(larguraValor, 240) - 24 - tx;
+    const tx = fimFotos + (estreito ? 16 : 26), max = vx - Math.min(larguraValor, maxValor) - (estreito ? 14 : 24) - tx;
     const temSeq = !!l.sequencia;
     const topo = temSeq ? cy - h * 0.2 : cy - h * 0.1;
     espacar(c, 2);
-    escrever(c, (l.categoria || '').toUpperCase(), tx, topo, { fonte: `700 ${Math.round(Math.min(28, h * 0.22))}px "Barlow Condensed"`, cor: corCat, max });
+    escrever(c, (l.categoria || '').toUpperCase(), tx, topo, { fonte: `700 ${Math.round(Math.min(estreito ? 22 : 28, h * (estreito ? 0.18 : 0.22)))}px "Barlow Condensed"`, cor: corCat, max });
     espacar(c, 0);
-    escrever(c, l.nome || '', tx, topo + h * 0.3, { fonte: `600 ${Math.round(Math.min(40, h * 0.31))}px "Barlow"`, cor: cor('--rv-texto'), max });
+    escrever(c, l.nome || '', tx, topo + h * 0.3, { fonte: `600 ${Math.round(Math.min(estreito ? 30 : 40, h * (estreito ? 0.25 : 0.31)))}px "Barlow"`, cor: cor('--rv-texto'), max });
     if (temSeq) {
         const q = Math.round(Math.min(18, h * 0.14)), gap = 4;
         [...l.sequencia].forEach((s, j) => {
@@ -1727,6 +1748,15 @@ async function retroIcone(c, l, cx, cy, raio) {
     } else if (l.medalha) {
         const desenho = await imagem(`img/medalhas/${l.medalha}.webp`);
         if (desenho) pintado(c, desenho, Math.round(cx - raio), Math.round(cy - raio), Math.round(lado), cor('--rv-destaque'));
+    } else if (l.lance === 'amarelo' || l.lance === 'azul' || l.lance === 'vermelho') {
+        // O cartão do juiz: um retângulo na cor, inclinado
+        const corDoCartao = { amarelo: '#F5C518', azul: '#3B82F6', vermelho: '#E5484D' }[l.lance];
+        const h = lado * 0.78, w = h * 0.72;
+        c.save();
+        c.translate(cx, cy);
+        c.rotate(10 * Math.PI / 180);
+        retangulo(c, -w / 2, -h / 2, w, h, w * 0.14, corDoCartao, null);
+        c.restore();
     } else if (l.lance) {
         const desenho = await imagem(`img/lances/${l.lance}.webp`);
         if (desenho) c.drawImage(desenho, cx - raio, cy - raio, lado, lado);

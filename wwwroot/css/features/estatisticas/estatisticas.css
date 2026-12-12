@@ -804,6 +804,50 @@
     }
 }
 
+/* Os resumos: último jogo, mês ou temporada */
+.retro-modos {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: .3rem;
+    margin: .2rem 0 .6rem;
+    padding: .25rem;
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 999px;
+}
+
+    .retro-modos button {
+        padding: .45rem .5rem;
+        border: 0;
+        border-radius: 999px;
+        background: none;
+        color: inherit;
+        font-weight: 700;
+        font-size: .85rem;
+        cursor: pointer;
+        opacity: .7;
+    }
+
+        .retro-modos button.on {
+            background: var(--acento);
+            color: #04140D;
+            opacity: 1;
+        }
+
+        .retro-modos button:disabled {
+            cursor: default;
+        }
+
+.retro-mes {
+    width: 100%;
+    margin: 0 0 .6rem;
+    padding: .5rem .7rem;
+    border: 1px solid rgba(255, 255, 255, .15);
+    border-radius: 10px;
+    background: rgba(7, 17, 13, .85);
+    color: inherit;
+    font: inherit;
+}
+
 /* A prévia da retrospectiva: arrasta para os lados, toca na imagem para marcar ou tirar */
 .retro-slide {
     position: relative;

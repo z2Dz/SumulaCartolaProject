@@ -21,19 +21,35 @@
 
 <PageTitle>Estatísticas · Rivvals by AFC</PageTitle>
 
-@* A RETROSPECTIVA DA TEMPORADA (só admin): desenha todas as imagens, a pessoa arrasta para os lados, marca
-   as que quer e envia ou salva só essas (Models/Retrospectiva.cs, wwwroot/js/cartao.js) *@
+@* OS RESUMOS (só admin): o último jogo, um mês ou a retrospectiva da temporada. Desenha todas as imagens,
+   a pessoa arrasta para os lados, marca as que quer e envia ou salva só essas (Models/Retrospectiva.cs, wwwroot/js/cartao.js) *@
 @if (retroAberta && ehAdmin)
 {
     <div class="previa-fundo" @onclick="FecharRetroAsync">
-        <div class="previa pt-janela compartilhar-janela retro-janela" role="dialog" aria-modal="true" aria-label="Retrospectiva" @onclick:stopPropagation="true">
+        <div class="previa pt-janela compartilhar-janela retro-janela" role="dialog" aria-modal="true" aria-label="Resumos" @onclick:stopPropagation="true">
             <div class="previa-topo">
-                <h3>Retrospectiva @(retroAno?.ToString() ?? "geral")</h3>
+                <h3>Resumos @(retroAno?.ToString() ?? "geral")</h3>
                 <button type="button" class="adm-icone" @onclick="FecharRetroAsync" aria-label="Fechar">✕</button>
             </div>
+            <div class="retro-modos" role="tablist" aria-label="Que resumo">
+                @foreach (var (modo, texto) in ModosDeResumo)
+                {
+                    <button type="button" role="tab" aria-selected="@(retroModo == modo)" class="@(retroModo == modo ? "on" : "")"
+                            disabled="@retroCarregando" @onclick="() => TrocarModoAsync(modo)">@texto</button>
+                }
+            </div>
+            @if (retroModo == ModoResumo.Mes && retroMeses.Count > 0)
+            {
+                <select class="retro-mes" aria-label="O mês" value="@retroMes" disabled="@retroCarregando" @onchange="TrocarMesAsync">
+                    @foreach (var m in retroMeses)
+                    {
+                        <option value="@m">@CalculoDaRetrospectiva.Mes(m) de @retroAnoMes</option>
+                    }
+                </select>
+            }
             @if (retroCarregando)
             {
-                <p class="suave">@(retroDesenhando ? "Desenhando as imagens…" : "Calculando a temporada…")</p>
+                <p class="suave">@(retroDesenhando ? "Desenhando as imagens…" : "Calculando…")</p>
             }
             else if (retroErro is not null)
             {
@@ -73,7 +89,7 @@
                     }
                 </div>
                 <p class="compartilhar-dica">Arraste para o lado e toque na imagem para marcar ou tirar</p>
-                @if (!retroTemCartola)
+                @if (retroModo == ModoResumo.Temporada && !retroTemCartola)
                 {
                     <p class="suave retro-aviso">A imagem do Cartola precisa da migração 0015 no Supabase.</p>
                 }
@@ -115,7 +131,7 @@
         <button type="button" role="tab" aria-selected="@(aba == Aba.Jogos)" class="@(aba == Aba.Jogos ? "on" : "")" @onclick="() => aba = Aba.Jogos">Jogos</button>
         @if (ehAdmin && logado)
         {
-            <button type="button" class="est-retro" title="Gerar a retrospectiva da temporada (só admin)" @onclick="AbrirRetroAsync">Retrospectiva</button>
+            <button type="button" class="est-retro" title="Imagens do último jogo, do mês e da temporada (só admin)" @onclick="AbrirRetroAsync">Resumos</button>
         }
         <span class="est-abas-ajuda">
             <button type="button" class="ficha-ajuda @(regrasAbertas ? "on" : "")" aria-expanded="@regrasAbertas"
@@ -393,47 +409,101 @@
     private ElementReference retroTrilho, retroBolinhas;
     private int? retroAno;
 
+    private enum ModoResumo { Jogo, Mes, Temporada }
+    private static readonly (ModoResumo, string)[] ModosDeResumo =
+        [(ModoResumo.Jogo, "Último jogo"), (ModoResumo.Mes, "Mês"), (ModoResumo.Temporada, "Temporada")];
+    private ModoResumo retroModo = ModoResumo.Jogo;
+    private List<int> retroMeses = new();
+    private int retroMes, retroAnoMes;
+
     private async Task AbrirRetroAsync()
     {
         retroAberta = true;
+        retroAno = ano;
+        retroMes = 0;
+        await GerarRetroAsync();
+    }
+
+    private async Task TrocarModoAsync(ModoResumo modo)
+    {
+        if (retroCarregando || modo == retroModo) return;
+        retroModo = modo;
+        await GerarRetroAsync();
+    }
+
+    private async Task TrocarMesAsync(ChangeEventArgs e)
+    {
+        if (retroCarregando || !int.TryParse(e.Value?.ToString(), out var m)) return;
+        retroMes = m;
+        await GerarRetroAsync();
+    }
+
+    // Calcula as imagens do resumo escolhido e desenha todas (a prévia de arrastar)
+    private async Task GerarRetroAsync()
+    {
         retroCarregando = true;
         retroDesenhando = false;
         retroErro = null;
         retroAviso = null;
-        retroAno = ano;
+        retroUrls = new();
         StateHasChanged();
         try
         {
-            // O período da tela, todas as temporadas (para as estreias), a votação e o Cartola, tudo junto
             var tTela = Servico.CarregarAsync(retroAno);
-            var tTodas = Servico.CarregarAsync(null);
             var tQuadro = Votacao.MedalhasAsync();
-            var tCartola = Servico.RetrospectivaCartolaAsync(retroAno);
             QuadroDeMedalhas? quadro = null;
             try { quadro = await tQuadro; } catch (Exception) { }
-            var cartola = await tCartola;
-            retroTemCartola = cartola is not null;
-            retroImagens = CalculoDaRetrospectiva.Montar(await tTela, retroAno, await tTodas,
-                quadro?.Premios ?? (IReadOnlyList<PremioDaVotacao>)Array.Empty<PremioDaVotacao>(), quadro is null ? null : quadro.De, cartola);
-            if (retroImagens.Count == 0)
+            var premios = quadro?.Premios ?? (IReadOnlyList<PremioDaVotacao>)Array.Empty<PremioDaVotacao>();
+            var tela = await tTela;
+            List<CartaoCompartilhado?> cartoes;
+
+            if (retroModo == ModoResumo.Jogo)
             {
-                retroErro = "Não há jogos nesse período para montar a retrospectiva.";
-                return;
+                // O último jogo do período escolhido (Geral: o último de todos)
+                var jogo = tela.Jogos.Where(j => j.DataHora is not null && (j.QuemJogou.Count > 0 || j.PlacarVermelho + j.PlacarAmarelo > 0))
+                    .OrderByDescending(j => j.DataHora).FirstOrDefault();
+                if (jogo is null) { retroErro = "Não há jogos nesse período."; return; }
+                var quando = jogo.DataHora!.Value.ToLocalTime();
+                var doAno = quando.Year == retroAno ? tela : await Servico.CarregarAsync(quando.Year);
+                retroImagens = CalculoDaRetrospectiva.MontarJogo(jogo, doAno, premios, await Servico.CarregarAsync(null));
+                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Jogo de {quando:dd/MM}", $"jogo-{quando:yyyy-MM-dd}");
             }
+            else if (retroModo == ModoResumo.Mes)
+            {
+                // Os meses do ano escolhido (Geral: o ano do último jogo); começa no mais recente
+                retroAnoMes = retroAno ?? tela.Jogos.Where(j => j.DataHora is not null).Select(j => j.DataHora!.Value.ToLocalTime().Year).DefaultIfEmpty(DateTime.Now.Year).Max();
+                var doAno = retroAnoMes == retroAno ? tela : await Servico.CarregarAsync(retroAnoMes);
+                retroMeses = CalculoDaRetrospectiva.MesesComJogo(doAno, retroAnoMes);
+                if (retroMeses.Count == 0) { retroErro = "Não há jogos nesse período."; return; }
+                if (!retroMeses.Contains(retroMes)) retroMes = retroMeses[0];
+                var todas = await Servico.CarregarAsync(null);
+                retroImagens = CalculoDaRetrospectiva.MontarMes(doAno, retroAnoMes, retroMes, todas, premios, quadro is null ? null : quadro.De);
+                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Resumo · {CalculoDaRetrospectiva.Mes(retroMes)} {retroAnoMes}",
+                    $"resumo-{retroAnoMes}-{retroMes:00}");
+            }
+            else
+            {
+                // A temporada: todas as temporadas (para as estreias) e o Cartola, junto
+                var tTodas = Servico.CarregarAsync(null);
+                var cartola = await Servico.RetrospectivaCartolaAsync(retroAno);
+                retroTemCartola = cartola is not null;
+                retroImagens = CalculoDaRetrospectiva.Montar(tela, retroAno, await tTodas, premios, quadro is null ? null : quadro.De, cartola);
+                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, retroAno);
+            }
+            if (retroImagens.Count == 0) { retroErro = "Não há jogos nesse período para montar o resumo."; return; }
 
             // Desenha todas de uma vez: a prévia de arrastar mostra cada uma e a pessoa escolhe
             retroDesenhando = true;
             StateHasChanged();
             retroModulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
-            retroUrls = (await retroModulo.InvokeAsync<string[]>("prepararVarios",
-                CalculoDaRetrospectiva.Cartoes(retroImagens, retroAno))).ToList();
+            retroUrls = (await retroModulo.InvokeAsync<string[]>("prepararVarios", cartoes)).ToList();
             retroMarcadas.Clear();
             for (var k = 0; k < retroUrls.Count; k++) retroMarcadas.Add(k);
             retroLigar = true;
         }
         catch (ErroEstatisticasException ex) { retroErro = ex.Message; }
         catch (JSException) { retroErro = "Não foi possível desenhar as imagens neste aparelho."; }
-        catch (Exception) { retroErro = "Não foi possível calcular a retrospectiva. Tente de novo."; }
+        catch (Exception) { retroErro = "Não foi possível calcular o resumo. Tente de novo."; }
         finally { retroCarregando = false; }
         StateHasChanged();
     }
