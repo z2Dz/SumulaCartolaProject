@@ -50,11 +50,6 @@
     scrollbar-width: none;
 }
 
-.rk-topo:has(.previa-fundo),
-.rk-rolagem:has(.previa-fundo) {
-    position: relative;
-    z-index: 30;
-}
     .rk-topo::-webkit-scrollbar {
         display: none;
     }

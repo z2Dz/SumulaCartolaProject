@@ -35,6 +35,11 @@
     }
 </button>
 
+@* As janelas são desenhadas no fim da página (SectionOutlet "janelas" no MainLayout), fora de qualquer
+   container que role ou tenha transform: dentro deles o celular (Safari) prendia a janela atrás da lista. *@
+@if ((menuAberto && Opcoes is not null) || previa is not null)
+{
+<SectionContent SectionName="janelas">
 @if (menuAberto && Opcoes is not null)
 {
     <div class="previa-fundo" @onclick="() => menuAberto = false">
@@ -57,11 +62,6 @@
             </div>
         </div>
     </div>
-}
-
-@if (erro is not null)
-{
-    <p class="erro compartilhar-erro" role="alert">@erro</p>
 }
 
 @if (previa is not null)
@@ -106,6 +106,13 @@
             </div>
         </div>
     </div>
+}
+</SectionContent>
+}
+
+@if (erro is not null)
+{
+    <p class="erro compartilhar-erro" role="alert">@erro</p>
 }
 
 @code {
@@ -210,6 +217,8 @@
     {
         if (!ligar || modulo is null) return;
         ligar = false;
+        // a prévia é desenhada no SectionOutlet do layout: espera o trilho existir antes de ligar o carrossel
+        for (var i = 0; i < 20 && string.IsNullOrEmpty(trilho.Id); i++) await Task.Delay(25);
         await modulo.InvokeVoidAsync("ligarCarrossel", trilho, bolinhas);
     }
 

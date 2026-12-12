@@ -97,6 +97,8 @@
 <TutorialInicial />
 <InstalarApp @ref="instalarApp" DisponivelMudou="AoMudarInstalavel" />
 <ZoomFotoHost />
+@* Janelas que precisam ficar por cima de tudo (BotaoCompartilhar): ficam aqui, fora dos containers da página *@
+<SectionOutlet SectionName="janelas" />
 
 @code {
     private int Torc => Torcidas.Cache?.Torcida ?? Torcida.Inicial;
