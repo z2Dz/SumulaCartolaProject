@@ -183,7 +183,11 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         // As súmulas de PAPEL do período (Temporada) entram junto: jogos, gols, assistências, cartões e V/E/D.
         // Sem login (ou se der erro) fica só o que veio do app.
         try { await JuntarPapelAsync(tela, ano); }
-        catch (Exception) { /* fica só o app */ }
+        catch (Exception ex)
+        {
+            // fica só o app; o motivo vai para o console do navegador (F12), para não sumir em silêncio de novo
+            Console.Error.WriteLine($"[Estatísticas] Não juntou as súmulas de papel ({ano?.ToString() ?? "geral"}): {ex}");
+        }
 
         tela.Jogos = tela.Jogos.OrderByDescending(j => j.DataHora ?? DateTimeOffset.MinValue).ToList();
         return tela;
@@ -205,7 +209,8 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         var naTela = tela.Atletas.Select(a => a.AtletaId).ToHashSet();
         var cadastro = papel.Cadastro.Where(kv => !naTela.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var eu = Guid.TryParse(supabase.Auth.CurrentUser?.Id, out var u) ? u : (Guid?)null;
-        var nomes = tela.Atletas.ToDictionary(a => a.AtletaId, a => a.Nome);
+        // GroupBy: se a função estatisticas devolver o mesmo atleta duas vezes, o ToDictionary quebrava e o papel inteiro ficava de fora
+        var nomes = tela.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First().Nome);
         foreach (var a in cadastro.Values) nomes[a.Id] = a.Nome;
 
         // A data do último jogo de cada um no app (para saber se o último jogo dele foi no papel)
@@ -216,12 +221,13 @@ public class ServicoEstatisticas(Supabase.Client supabase)
 
         var ultimoNoPapel = new Dictionary<Guid, (DateTimeOffset Data, TemporadaJogoAtletaDb Linha)>();
         var porJogo = linhas.GroupBy(l => l.JogoId).ToDictionary(g => g.Key, g => g.ToList());
-        var porAtleta = tela.Atletas.ToDictionary(a => a.AtletaId);
+        var porAtleta = tela.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First());
         foreach (var jogo in jogos)
         {
             var doJogo = porJogo.TryGetValue(jogo.Id, out var dj) ? dj : new List<TemporadaJogoAtletaDb>();
             if (doJogo.Count == 0) continue;
-            var data = new DateTimeOffset(jogo.Data.Date, Brasilia);
+            // Unspecified: se a data vier marcada como UTC, DateTimeOffset com -3h dá erro e o papel inteiro ficava de fora
+            var data = new DateTimeOffset(DateTime.SpecifyKind(jogo.Data.Date, DateTimeKind.Unspecified), Brasilia);
             // Placar do papel: gols do lado + gols contra do outro lado (igual à migração 0009)
             var vermelho = doJogo.Where(l => l.Lado == "vermelho").Sum(l => l.Gols) + doJogo.Where(l => l.Lado != "vermelho").Sum(l => l.GolsContra);
             var amarelo = doJogo.Where(l => l.Lado != "vermelho").Sum(l => l.Gols) + doJogo.Where(l => l.Lado == "vermelho").Sum(l => l.GolsContra);
