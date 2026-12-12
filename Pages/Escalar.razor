@@ -440,14 +440,21 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Estilo do campo e moldura dos cartões vêm das recompensas da torcida (falha aqui não impede de escalar)
-        try { clube = Torcidas.Cache?.Clube ?? (await Torcidas.CarregarAsync(false)).Clube; } catch { }
-        try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }
+        // Tudo sai junto (antes era um pedido depois do outro): a escalação, o mercado, a próxima partida e as
+        // recompensas da torcida. Estilo do campo e moldura dos cartões: falha aqui não impede de escalar.
+        var tCarregar = Carregar();
         var tProxima = Mercado.ProximaPartidaAsync();
-        mercadoAberto = await Mercado.EstaAbertoAsync();
+        var tAberto = Mercado.EstaAbertoAsync();
+        var tClube = Torcidas.Cache is { } c ? Task.FromResult(c.Clube) : CarregarClubeAsync();
+        var tCards = Torcidas.CardsCache is { } k ? Task.FromResult(k) : Torcidas.CarregarCardsAsync();
+        try { clube = await tClube; } catch { }
+        try { cards = await tCards; } catch { }
+        mercadoAberto = await tAberto;
         proxima = await tProxima;
-        await Carregar();
+        await tCarregar;
     }
+
+    private async Task<ClubeConfig> CarregarClubeAsync() => (await Torcidas.CarregarAsync(false)).Clube;
 
     private async Task Carregar()
     {

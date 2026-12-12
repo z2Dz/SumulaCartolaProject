@@ -97,7 +97,11 @@
                 <p class="compartilhar-aviso" role="status">@aviso</p>
             }
             <div class="compartilhar-botoes">
-                <button type="button" class="botao" @onclick="EnviarAsync">Enviar</button>
+                <button type="button" class="botao" @onclick="EnviarAsync">@(previas.Count > 1 ? "Enviar esta" : "Enviar")</button>
+                @if (previas.Count > 1)
+                {
+                    <button type="button" class="botao" @onclick="EnviarTodasAsync">Enviar todas (@previas.Count)</button>
+                }
                 <button type="button" class="botao-sec" @onclick="FecharAsync">Fechar</button>
             </div>
         </div>
@@ -219,6 +223,18 @@
             await FecharAsync();
         else if (resultado == "baixado")
             aviso = "A imagem foi baixada. É só mandar no grupo do WhatsApp.";
+    }
+
+    // Todas as imagens de uma vez (o lote de cards do admin no Ranking). Também sem "await" antes do JavaScript.
+    private async Task EnviarTodasAsync()
+    {
+        if (modulo is null)
+            return;
+        var resultado = await modulo.InvokeAsync<string>("enviarTodos");
+        if (resultado == "compartilhado")
+            await FecharAsync();
+        else if (resultado == "baixado")
+            aviso = "As imagens foram baixadas. É só mandar no grupo do WhatsApp.";
     }
 
     private async Task FecharAsync()

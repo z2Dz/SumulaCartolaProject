@@ -848,12 +848,15 @@
             meu = await Perfis.MeuAtletaAsync();
             if (meu is not null)
             {
+                // Tudo junto (antes a ficha e as medalhas só começavam depois do histórico e do resumo)
                 var hist = Historico.CarregarAsync();
                 var res = Temporada.ResumoAsync(DateTime.Now.Year);
+                var tela = CarregarTela();
+                var medalhas = CarregarMedalhas();
                 try { (jogadoresHist, golsHist) = await hist; }
                 catch (Exception) { erroEu = "Não foi possível carregar o seu histórico de gols."; }
                 try { resumos = await res; } catch (Exception) { resumos = new(); }
-                await Task.WhenAll(CarregarTela(), CarregarMedalhas());
+                await Task.WhenAll(tela, medalhas);
             }
         }
         catch (Exception) { erroEu = "Não foi possível carregar o seu atleta."; }

@@ -24,3 +24,6 @@ wwwroot/service-worker-assets.js
 ## Compactados
 *.7z
 *.zip
+
+## CSS juntado num arquivo só (o deploy gera: wwwroot/css/juntar.py)
+wwwroot/css/app.bundle.css

@@ -74,6 +74,7 @@ public class ServicoPerfil
         try
         {
             await _supabase.Rpc("definir_minha_silhueta", new Dictionary<string, object> { ["p_foto_url"] = fotoUrl! });
+            EsquecerMeuAtleta();
             return null;
         }
         catch (Exception ex)
@@ -89,7 +90,32 @@ public class ServicoPerfil
         }
     }
 
+    // O meu_atleta guardado por 3 minutos (por conta): o Início e o Perfil pedem toda vez que abrem.
+    // Pedidos ao mesmo tempo dividem a mesma tarefa. Esquecido ao trocar a silhueta (e ao trocar de conta: outra chave).
+    private static readonly TimeSpan ValidadeMeuAtleta = TimeSpan.FromMinutes(3);
+    private (string? Conta, DateTime Quando, Task<MeuAtleta?> Tarefa)? _meuAtletaGuardado;
+
+    public void EsquecerMeuAtleta() => _meuAtletaGuardado = null;
+
     public async Task<MeuAtleta?> MeuAtletaAsync()
+    {
+        // Cada tela recebe a sua cópia: o Início troca os Totais pelos de todas as súmulas, e isso não pode vazar para o cache.
+        var m = await MeuAtletaGuardadoAsync();
+        return m is null ? null : new MeuAtleta { Id = m.Id, Nome = m.Nome, FotoUrl = m.FotoUrl, Posicoes = [.. m.Posicoes], Totais = m.Totais };   // o Início troca o objeto Totais inteiro, não mexe dentro dele
+    }
+
+    private Task<MeuAtleta?> MeuAtletaGuardadoAsync()
+    {
+        var conta = _supabase.Auth.CurrentUser?.Id;
+        if (_meuAtletaGuardado is { } g && g.Conta == conta && DateTime.UtcNow - g.Quando < ValidadeMeuAtleta
+            && !(g.Tarefa.IsCompleted && g.Tarefa.Result is null))   // sem atleta (ou falhou): pergunta de novo
+            return g.Tarefa;
+        var tarefa = LerMeuAtletaAsync();
+        _meuAtletaGuardado = (conta, DateTime.UtcNow, tarefa);
+        return tarefa;
+    }
+
+    private async Task<MeuAtleta?> LerMeuAtletaAsync()
     {
         JObject? t;
         try

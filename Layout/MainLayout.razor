@@ -67,10 +67,19 @@
         @* ===== o menu: barra no pé (celular) ou abas embaixo da barra do clube (computador) ===== *@
         <nav class="mr-abas" aria-label="Principal">
             <div class="mr-abas-conteudo">
+                @* Ordem: Início · Gols · Escalar · Ranking · Perfil (· Admin). Sem o Admin, o Escalar fica no meio, em destaque:
+                   o círculo verde que sobe acima da barra, igual à Panela do Rivvals (só no celular). *@
                 <NavLink class="mr-aba inicio" href="" Match="NavLinkMatch.All"><IconeUi Nome="casa" Tamanho="22" /><span>Início</span></NavLink>
-                <NavLink class="mr-aba escalar" href="escalar"><IconeUi Nome="prancheta" Tamanho="22" /><span>Escalar</span></NavLink>
-                <NavLink class="mr-aba ranking" href="ranking"><IconeUi Nome="trofeu" Tamanho="22" /><span>Ranking</span></NavLink>
                 <NavLink class="mr-aba gols" href="estatisticas"><IconeUi Nome="tendencia" Tamanho="22" /><span>Gols</span></NavLink>
+                <AuthorizeView Roles="admin">
+                    <Authorized>
+                        <NavLink class="mr-aba escalar" href="escalar"><IconeUi Nome="prancheta" Tamanho="22" /><span>Escalar</span></NavLink>
+                    </Authorized>
+                    <NotAuthorized>
+                        <NavLink class="mr-aba escalar mr-centro" href="escalar"><span class="mr-bola"><IconeUi Nome="prancheta" Tamanho="24" /></span><span>Escalar</span></NavLink>
+                    </NotAuthorized>
+                </AuthorizeView>
+                <NavLink class="mr-aba ranking" href="ranking"><IconeUi Nome="trofeu" Tamanho="22" /><span>Ranking</span></NavLink>
                 <NavLink class="mr-aba clube" href="perfil"><IconeUi Nome="usuario" Tamanho="22" /><span>Perfil</span></NavLink>
                 <NavLink class="mr-aba regras so-pc" href="regras"><IconeUi Nome="documento" Tamanho="22" /><span>Regras</span></NavLink>
                 <AuthorizeView Roles="admin">

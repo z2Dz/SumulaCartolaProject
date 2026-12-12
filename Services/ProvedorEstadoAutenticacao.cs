@@ -32,10 +32,12 @@ public class ProvedorEstadoAutenticacao : AuthenticationStateProvider
         {
             try
             {
-                _perfil = await _supabase.From<Perfil>()
+                // Um pedido só ao abrir o app: o perfil e, do mesmo JSON, o escudo (antes eram dois pedidos, um depois do outro)
+                var r = await _supabase.From<Perfil>()
                     .Where(p => p.Id == Guid.Parse(usuario.Id))
-                    .Single();
-                if (_perfil is not null) _perfil.Escudo = await LerEscudoAsync(_perfil.Id);
+                    .Get();
+                _perfil = r.Models.FirstOrDefault();
+                if (_perfil is not null) _perfil.Escudo = EscudoDoJson(r.Content) ?? await LerEscudoAsync(_perfil.Id);
             }
             catch { _perfil = null; }
         }
@@ -49,6 +51,16 @@ public class ProvedorEstadoAutenticacao : AuthenticationStateProvider
         if (_perfil?.EhAdmin == true) claims.Add(new Claim(ClaimTypes.Role, "admin"));
 
         return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(claims, "supabase")));
+    }
+
+    private static EscudoConfig? EscudoDoJson(string? json)
+    {
+        try
+        {
+            var token = JArray.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json).FirstOrDefault()?["escudo"];
+            return token is JObject o ? o.ToObject<EscudoConfig>() : null;
+        }
+        catch { return null; }
     }
 
     /// <summary>Lê o escudo como JSON bruto e converte com o serializador padrão (respeita cor_borda etc.).</summary>

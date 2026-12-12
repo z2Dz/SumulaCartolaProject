@@ -8,8 +8,82 @@
 @inject ServicoEstatisticas EstatisticasDoApp
 @inject ServicoPatrimonio Patrimonios
 @inject IJSRuntime JS
+@inject AuthenticationStateProvider EstadoDoLogin
 
 <PageTitle>Ranking · Rivvals by AFC</PageTitle>
+
+@* O lote de cards (só admin, aba Pontos Atletas): marca quem entra e gera o card da rodada de todos de uma vez *@
+@if (loteAberto && ehAdmin && atletasRodada is { } rodadaDoLote)
+{
+    var doLote = rodadaDoLote.Atletas.OrderByDescending(x => x.Pontos).ToList();
+    <div class="previa-fundo" @onclick="() => loteAberto = false">
+        <div class="previa pt-janela lote-janela" role="dialog" aria-modal="true" aria-label="Cards de vários atletas" @onclick:stopPropagation="true">
+            <div class="previa-topo">
+                <h3>Cards de vários atletas</h3>
+                <button type="button" class="adm-icone" @onclick="() => loteAberto = false" aria-label="Fechar">✕</button>
+            </div>
+            <div class="lote-topo">
+                <span class="suave">@lote.Count de @doLote.Count marcados</span>
+                @if (lote.Count < doLote.Count)
+                {
+                    <button type="button" @onclick="() => { foreach (var x in doLote) lote.Add(x.Id); }">Marcar todos</button>
+                }
+                else
+                {
+                    <button type="button" @onclick="() => lote.Clear()">Desmarcar todos</button>
+                }
+            </div>
+            @* As linhas iguais às da lista de atletas (foto, nota, time, posição e pontos), com a caixa de marcar na frente *@
+            <ul class="rk-at-lista lote-lista">
+                @foreach (var a in doLote)
+                {
+                    var id = a.Id;
+                    var marcado = lote.Contains(id);
+                    <li @key="id" class="rk-at-item">
+                        <label class="rk-at-linha lote-linha @(marcado ? "marcado" : "")">
+                            <span class="rk-at-esq">
+                                <input type="checkbox" checked="@marcado" @onchange="e => MarcarNoLote(id, e.Value is true)" />
+                                @if (fotos.TryGetValue(a.Id, out var fotoLote))
+                                {
+                                    <img class="foto-redonda" style="--d:2.2rem" src="@fotoLote" alt="" loading="lazy" draggable="false" />
+                                }
+                                else
+                                {
+                                    <span class="foto-redonda foto-redonda-sil" style="--d:2.2rem" aria-hidden="true">
+                                        <SilhuetaAtleta Sigla="@PrimeiraSigla(a.Posicao)" Nome="@a.Nome" />
+                                    </span>
+                                }
+                                <span class="rk-at-nome">@a.Nome</span>
+                                @if (a.Nota is { } notaLote)
+                                {
+                                    <span class="rk-at-nota @NotaJogador.Classe(notaLote)" title="Nota da partida">@Fmt1(notaLote)</span>
+                                }
+                            </span>
+                            <span class="rk-at-time">
+                                @if (!string.IsNullOrWhiteSpace(a.TimeNome))
+                                {
+                                    <img class="rk-at-escudo" src="img/time-@(SlugTime(a.TimeNome)).png" alt="" onerror="this.style.display='none'" />
+                                    <span class="rk-at-time-nome">@a.TimeNome</span>
+                                }
+                            </span>
+                            <span class="rk-at-dir">
+                                <span class="rk-at-pos">@a.Posicao</span>
+                                <span class="rk-at-pts @(a.Pontos < 0 ? "neg" : "")">@Fmt2(a.Pontos)</span>
+                            </span>
+                        </label>
+                    </li>
+                }
+            </ul>
+            <label class="lote-nota">
+                <input type="checkbox" checked="@loteComNota" @onchange="e => loteComNota = e.Value is true" />
+                Incluir o card de nota de quem tem nota
+            </label>
+            <div class="lote-acoes">
+                <BotaoCompartilhar MontarVarios="CartoesDoLoteAsync" Texto="@($"Gerar {lote.Count} {(lote.Count == 1 ? "card" : "cards")}")" Desligado="@(lote.Count == 0)" />
+            </div>
+        </div>
+    </div>
+}
 
 <div class="pagina ranking">
     <h1>Ranking</h1>
@@ -18,7 +92,6 @@
         <div class="rk-abas" role="tablist">
             <button type="button" role="tab" class="@(aba == AbaRanking.PontosTime ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.PontosTime)">Pontos Time</button>
             <button type="button" role="tab" class="@(aba == AbaRanking.PontosAtletas ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.PontosAtletas)">Pontos Atletas</button>
-            <button type="button" role="tab" class="@(aba == AbaRanking.Tecnicos ? "sel" : "")" @onclick="() => TrocarAba(AbaRanking.Tecnicos)">Técnicos</button>
         </div>
 
         @if (aba == AbaRanking.PontosAtletas)
@@ -54,7 +127,7 @@
         @* Um botão só para as imagens, em todas as abas: abre a lista com as que valem para a aba (OpcoesDeImagem) *@
         <BotaoCompartilhar Opcoes="OpcoesDeImagem()" Texto="Gerar imagem" Compacto="true" Desligado="carregando" />
 
-        @if (rodadas.Count > 0 && aba != AbaRanking.PontosAtletas && aba != AbaRanking.Tecnicos)
+        @if (rodadas.Count > 0 && aba != AbaRanking.PontosAtletas)
         {
             <select class="rk-filtro" aria-label="Filtrar por rodada" value="@(rodadaSel?.ToString() ?? "")" @onchange="TrocarRodada">
                 <option value="">Geral</option>
@@ -93,17 +166,107 @@
         else
         {
             var listaAtletas = AtletasOrdenados().ToList();
+            var itens = ItensDaLista(listaAtletas);
             <div class="rk-rolagem">
                 <p class="suave rk-at-resumo">
-                    Última partida@(atletasRodada.Data is { } d ? " · " + d.ToString("dd/MM") : "") · @listaAtletas.Count @(listaAtletas.Count == 1 ? "atleta" : "atletas")@(filtroPos is null ? "" : " · " + NomePosicao(filtroPos))@(NomeDaOrdem() is { } nomeOrdem ? " · por " + nomeOrdem.ToLowerInvariant() : "")
+                    Última partida@(atletasRodada.Data is { } d ? " · " + d.ToString("dd/MM") : "") · @listaAtletas.Count @(listaAtletas.Count == 1 ? "atleta" : "atletas")@(itens.Count > listaAtletas.Count ? $" e {itens.Count - listaAtletas.Count} {(itens.Count - listaAtletas.Count == 1 ? "técnico" : "técnicos")}" : "")@(filtroPos is null ? "" : " · " + NomePosicao(filtroPos))@(NomeDaOrdem() is { } nomeOrdem ? " · por " + nomeOrdem.ToLowerInvariant() : "")
                 </p>
-                @if (listaAtletas.Count == 0)
+                @if (itens.Count == 0)
                 {
                     <div class="cartao"><p class="suave">@(LanceSelecionado() is { } lanceSel ? $"Ninguém{(filtroPos is null ? "" : " dessa posição")} teve {lanceSel.Nome.ToLowerInvariant()} na última partida." : "Nenhum atleta dessa posição jogou a última partida.")</p></div>
                 }
                 <ol class="rk-at-lista">
-                    @foreach (var a in listaAtletas)
+                    @foreach (var item in itens)
                     {
+                        @if (item.T is { } t)
+                        {
+                            @* Técnico que não jogou a partida (quem jogou aparece só como jogador: como técnico não pontua) *@
+                        var abertoTec = tecnicoAbertoId == t.Id;
+                        <li class="rk-at-item">
+                            <div class="rk-at-linha @(abertoTec ? "aberto" : "")" role="button" tabindex="0" aria-expanded="@(abertoTec ? "true" : "false")"
+                                 @onclick="() => AlternarExtratoTecnico(t)">
+                                <div class="rk-at-esq">
+                                    @if (Silhuetas.EhSilhueta(t.FotoUrl))
+                                    {
+                                        <SilhuetaEscolhida Url="@t.FotoUrl" Classe="foto-redonda" Estilo="--d:2.2rem" />
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(t.FotoUrl))
+                                    {
+                                        <img class="foto-redonda" style="--d:2.2rem" src="@t.FotoUrl" alt="@t.Nome" loading="lazy" draggable="false" />
+                                    }
+                                    else
+                                    {
+                                        <span class="foto-redonda foto-redonda-sil" style="--d:2.2rem" aria-hidden="true">
+                                            <SilhuetaAtleta Sigla="TEC" Nome="@t.Nome" />
+                                        </span>
+                                    }
+                                    <span class="rk-at-nome">@t.Nome</span>
+                                </div>
+                                <span class="rk-at-time">
+                                    @if (t.Lado is not null)
+                                    {
+                                        <span class="adm-bolinha @TimePelada.Css(t.Lado)"></span>
+                                        <span class="rk-at-time-nome">Técnico · @TimePelada.Rotulo(t.Lado)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rk-at-time-nome suave">Sem time</span>
+                                    }
+                                </span>
+                                <div class="rk-at-dir">
+                                    <span class="rk-at-pos">TEC</span>
+                                    <span class="rk-at-pts @(t.Pontos < 0 ? "neg" : "")">@(t.Pontos is { } p ? Fmt2(p) : "–")</span>
+                                </div>
+                            </div>
+                            @if (abertoTec)
+                            {
+                                <div class="rk-at-extrato">
+                                    @if (carregandoExtratoTecnicoId == t.Id)
+                                    {
+                                        <p class="suave centro">Carregando extrato…</p>
+                                    }
+                                    else if (errosExtratoTecnico.TryGetValue(t.Id, out var msgTec))
+                                    {
+                                        <div class="erro" role="alert">@msgTec</div>
+                                    }
+                                    else if (extratosTecnico.TryGetValue(t.Id, out var extTec) && extTec is not null)
+                                    {
+                                        <p class="suave rk-ext-titulo">Última partida@(extTec.Data is { } dtTec ? " · " + dtTec.ToString("dd/MM") : "")</p>
+                                        @foreach (var lt in extTec.Linhas)
+                                        {
+                                            <div class="rk-ext-linha">
+                                                <span>@lt.Texto</span>
+                                                @if (lt.Pontua)
+                                                {
+                                                    <strong class="@(lt.Pontos < 0 ? "neg" : "")">@Fmt2(lt.Pontos)</strong>
+                                                }
+                                            </div>
+                                        }
+                                        <div class="rk-ext-linha total">
+                                            <span>Total</span>
+                                            <strong class="@(extTec.Total < 0 ? "neg" : "")">@Fmt2(extTec.Total)</strong>
+                                        </div>
+                                        <div class="rk-ext-acoes" style="margin-top:.85rem;display:flex;flex-direction:column;align-items:center;gap:.4rem">
+                                            <button type="button" class="rk-top3-btn" style="min-height:2.2rem" disabled="@(gerandoCardId is not null)" @onclick="() => GerarCardTecnico(t, extTec)">
+                                                @(gerandoCardId == t.Id ? "Gerando…" : "Gerar card")
+                                            </button>
+                                            @if (!string.IsNullOrEmpty(erroCard) && erroCardId == t.Id)
+                                            {
+                                                <p class="erro" role="alert">@erroCard</p>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <p class="suave centro">Sem extrato para esse técnico.</p>
+                                    }
+                                </div>
+                            }
+                        </li>
+                        }
+                        else
+                        {
+                            var a = item.A!;
                         var aberto = extratoAbertoId == a.Id;
                         <li class="rk-at-item">
                             <div class="rk-at-linha @(aberto ? "aberto" : "")" role="button" tabindex="0" aria-expanded="@(aberto ? "true" : "false")"
@@ -187,116 +350,7 @@
                                 </div>
                             }
                         </li>
-                    }
-                </ol>
-            </div>
-        }
-    }
-    else if (aba == AbaRanking.Tecnicos)
-    {
-        if (carregandoTecnicos)
-        {
-            <p class="suave centro">Carregando pontuação dos técnicos…</p>
-        }
-        else if (erroTecnicos is not null)
-        {
-            <div class="erro" role="alert">@erroTecnicos <button type="button" class="botao-sec" @onclick="CarregarTecnicos">Tentar de novo</button></div>
-        }
-        else if (tecnicos.Count == 0)
-        {
-            <div class="cartao"><p class="suave">Nenhum técnico no mercado.</p></div>
-        }
-        else
-        {
-            <div class="rk-rolagem">
-                <p class="suave rk-at-resumo">
-                    Última partida@(tecnicosRodada?.Data is { } dt ? " · " + dt.ToString("dd/MM") : "") · pontos = média dos atletas do time do técnico
-                </p>
-                <ol class="rk-at-lista">
-                    @foreach (var t in tecnicos)
-                    {
-                        var abertoTec = tecnicoAbertoId == t.Id;
-                        <li class="rk-at-item">
-                            <div class="rk-at-linha @(abertoTec ? "aberto" : "")" role="button" tabindex="0" aria-expanded="@(abertoTec ? "true" : "false")"
-                                 @onclick="() => AlternarExtratoTecnico(t)">
-                                <div class="rk-at-esq">
-                                    @if (Silhuetas.EhSilhueta(t.FotoUrl))
-                                    {
-                                        <SilhuetaEscolhida Url="@t.FotoUrl" Classe="foto-redonda" Estilo="--d:2.2rem" />
-                                    }
-                                    else if (!string.IsNullOrWhiteSpace(t.FotoUrl))
-                                    {
-                                        <img class="foto-redonda" style="--d:2.2rem" src="@t.FotoUrl" alt="@t.Nome" loading="lazy" draggable="false" />
-                                    }
-                                    else
-                                    {
-                                        <span class="foto-redonda foto-redonda-sil" style="--d:2.2rem" aria-hidden="true">
-                                            <SilhuetaAtleta Sigla="TEC" Nome="@t.Nome" />
-                                        </span>
-                                    }
-                                    <span class="rk-at-nome">@t.Nome</span>
-                                </div>
-                                <span class="rk-at-time">
-                                    @if (t.Lado is not null)
-                                    {
-                                        <span class="adm-bolinha @TimePelada.Css(t.Lado)"></span>
-                                        <span class="rk-at-time-nome">@TimePelada.Rotulo(t.Lado)@(t.Jogou ? " · jogou a partida" : t.Atletas > 0 ? $" · {t.Atletas} atletas" : "")</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="rk-at-time-nome suave">Sem time</span>
-                                    }
-                                </span>
-                                <div class="rk-at-dir">
-                                    <span class="rk-at-pos">TEC</span>
-                                    <span class="rk-at-pts @(t.Pontos < 0 ? "neg" : "")">@(t.Pontos is { } p ? Fmt2(p) : "–")</span>
-                                </div>
-                            </div>
-                            @if (abertoTec)
-                            {
-                                <div class="rk-at-extrato">
-                                    @if (carregandoExtratoTecnicoId == t.Id)
-                                    {
-                                        <p class="suave centro">Carregando extrato…</p>
-                                    }
-                                    else if (errosExtratoTecnico.TryGetValue(t.Id, out var msgTec))
-                                    {
-                                        <div class="erro" role="alert">@msgTec</div>
-                                    }
-                                    else if (extratosTecnico.TryGetValue(t.Id, out var extTec) && extTec is not null)
-                                    {
-                                        <p class="suave rk-ext-titulo">Última partida@(extTec.Data is { } dtTec ? " · " + dtTec.ToString("dd/MM") : "")</p>
-                                        @foreach (var lt in extTec.Linhas)
-                                        {
-                                            <div class="rk-ext-linha">
-                                                <span>@lt.Texto</span>
-                                                @if (lt.Pontua)
-                                                {
-                                                    <strong class="@(lt.Pontos < 0 ? "neg" : "")">@Fmt2(lt.Pontos)</strong>
-                                                }
-                                            </div>
-                                        }
-                                        <div class="rk-ext-linha total">
-                                            <span>Total</span>
-                                            <strong class="@(extTec.Total < 0 ? "neg" : "")">@Fmt2(extTec.Total)</strong>
-                                        </div>
-                                        <div class="rk-ext-acoes" style="margin-top:.85rem;display:flex;flex-direction:column;align-items:center;gap:.4rem">
-                                            <button type="button" class="rk-top3-btn" style="min-height:2.2rem" disabled="@(gerandoCardId is not null)" @onclick="() => GerarCardTecnico(t, extTec)">
-                                                @(gerandoCardId == t.Id ? "Gerando…" : "Gerar card")
-                                            </button>
-                                            @if (!string.IsNullOrEmpty(erroCard) && erroCardId == t.Id)
-                                            {
-                                                <p class="erro" role="alert">@erroCard</p>
-                                            }
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <p class="suave centro">Sem extrato para esse técnico.</p>
-                                    }
-                                </div>
-                            }
-                        </li>
+                        }
                     }
                 </ol>
             </div>
@@ -426,13 +480,26 @@
     private List<int> rodadas = new();
     private int? rodadaSel;   // null = geral; ao abrir a tela começa na última rodada
     private bool carregando = true, filtroInicial;
-    private enum AbaRanking { PontosTime, PontosAtletas, Tecnicos }
+    private enum AbaRanking { PontosTime, PontosAtletas }
+
+    // Uma linha da aba Pontos Atletas: um atleta OU um técnico (a aba Técnicos virou parte dela)
+    private sealed record ItemDoRanking(AtletaRodada? A, TecnicoRodada? T, decimal Pontos);
+
+    // Os técnicos que pontuaram: com time e SEM jogar a partida (quem aparece na súmula como jogador não pontua como técnico)
+    private IEnumerable<TecnicoRodada> TecnicosQuePontuam() =>
+        tecnicos.Where(t => !t.Jogou && t.Pontos is not null);
+
+    // Os técnicos entram só na ordem por pontos (nota e lances são de quem jogou), em Todas ou em Técnicos
+    private List<ItemDoRanking> ItensDaLista(List<AtletaRodada> atletas)
+    {
+        var itens = atletas.Select(a => new ItemDoRanking(a, null, a.Pontos)).ToList();
+        if (ordenarPor is not null || (filtroPos is not null && filtroPos != "TEC")) return itens;
+        return itens.Concat(TecnicosQuePontuam().Select(t => new ItemDoRanking(null, t, t.Pontos!.Value)))
+            .OrderByDescending(x => x.Pontos).ToList();
+    }
 
     // aba "Técnicos": pontos de cada técnico na última partida (média do time dele)
     private List<TecnicoRodada> tecnicos = new();
-    private PontuacaoDaRodada? tecnicosRodada;
-    private bool carregandoTecnicos, tecnicosCarregados;
-    private string? erroTecnicos;
     private string? tecnicoAbertoId, carregandoExtratoTecnicoId;
     private readonly Dictionary<string, ExtratoJogo?> extratosTecnico = new();
     private readonly Dictionary<string, string> errosExtratoTecnico = new();
@@ -533,7 +600,43 @@
         return m;
     }
 
-    protected override Task OnInitializedAsync() => Carregar();
+    protected override async Task OnInitializedAsync()
+    {
+        try { ehAdmin = (await EstadoDoLogin.GetAuthenticationStateAsync()).User.IsInRole("admin"); } catch { }
+        await Carregar();
+    }
+
+    // ----- O lote de cards (só admin): marca os atletas e gera o card da rodada de todos de uma vez -----
+    private bool ehAdmin;
+    private bool loteAberto;
+    private bool loteComNota = true;
+    private readonly HashSet<string> lote = new();
+
+    private async Task AbrirLoteAsync()
+    {
+        if (!atletasCarregados) await CarregarAtletas();
+        lote.Clear();
+        loteAberto = true;
+        // Quem chama é o BotaoCompartilhar (uma Func, não um evento desta tela): sem isto a janela não aparece
+        StateHasChanged();
+    }
+
+    private void MarcarNoLote(string id, bool marcar)
+    {
+        if (marcar) lote.Add(id); else lote.Remove(id);
+    }
+
+    // Na ordem da lista (por pontos): para cada um, o card de pontuação e, se marcado, o de nota
+    private async Task<IReadOnlyList<CartaoCompartilhado?>> CartoesDoLoteAsync()
+    {
+        var cartoes = new List<CartaoCompartilhado?>();
+        foreach (var a in (atletasRodada?.Atletas ?? new()).OrderByDescending(x => x.Pontos).Where(x => lote.Contains(x.Id)))
+        {
+            var doAtleta = await CartoesDaCartaAsync(a);
+            cartoes.AddRange(loteComNota ? doAtleta : doAtleta.Take(1));
+        }
+        return cartoes;
+    }
 
     private async Task Carregar()
     {
@@ -568,15 +671,12 @@
         catch (Exception) { }
 
         if (aba == AbaRanking.PontosAtletas) await CarregarAtletas();
-        tecnicosCarregados = false;
-        if (aba == AbaRanking.Tecnicos) await CarregarTecnicos();
     }
 
     private async Task TrocarAba(AbaRanking nova)
     {
         aba = nova;
         if (nova == AbaRanking.PontosAtletas && !atletasCarregados) await CarregarAtletas();
-        if (nova == AbaRanking.Tecnicos && !tecnicosCarregados) await CarregarTecnicos();
     }
 
     // Trocar a rodada só relê o ranking; a sincronização já foi feita ao abrir a tela
@@ -807,6 +907,7 @@
 
     private IEnumerable<string> PosicoesDaRodada() => (atletasRodada?.Atletas ?? new())
         .SelectMany(a => SiglasDe(a.Posicao))
+        .Concat(TecnicosQuePontuam().Any() ? new[] { "TEC" } : Array.Empty<string>())
         .Distinct()
         .OrderBy(x => { var i = Array.IndexOf(OrdemPosicoes, x); return i < 0 ? 99 : i; })
         .ThenBy(x => x);
@@ -1001,6 +1102,7 @@
         {
             atletasRodada = await Mercado.ObterRodadaAsync();
             atletasCarregados = true;
+            await CarregarTecnicos();   // os técnicos entram na mesma lista (a aba Técnicos saiu)
             if (filtroPos is not null && !PosicoesDaRodada().Contains(filtroPos)) filtroPos = null;
 
             // fotos vêm do elenco; se falhar, a lista aparece sem foto
@@ -1015,22 +1117,18 @@
         finally { carregandoAtletas = false; }
     }
 
+    // Os técnicos da última partida, para a lista da aba Pontos Atletas. Se der erro, a lista fica só com os atletas.
     private async Task CarregarTecnicos()
     {
-        carregandoTecnicos = true;
-        erroTecnicos = null;
+        tecnicoAbertoId = null;
+        extratosTecnico.Clear();
+        errosExtratoTecnico.Clear();
         try
         {
-            tecnicosRodada = atletasRodada ?? await Mercado.ObterRodadaAsync();
             elenco ??= await Mercado.ObterElencoAsync();
-            tecnicos = await Mercado.ObterTecnicosDaRodadaAsync(elenco, tecnicosRodada);
-            tecnicoAbertoId = null;
-            extratosTecnico.Clear();
-            errosExtratoTecnico.Clear();
-            tecnicosCarregados = true;
+            tecnicos = await Mercado.ObterTecnicosDaRodadaAsync(elenco, atletasRodada);
         }
-        catch (ErroMercadoException ex) { erroTecnicos = ex.Message; }
-        finally { carregandoTecnicos = false; }
+        catch (ErroMercadoException) { tecnicos = new(); }
     }
 
     // ----- a imagem do ranking (os 10 primeiros e, se estiver mais para baixo, a linha da pessoa) -----
@@ -1062,26 +1160,21 @@
             }
             case AbaRanking.PontosAtletas:
             {
-                var ordem = AtletasOrdenados().ToList();
+                var ordem = ItensDaLista(AtletasOrdenados().ToList());
                 var lanceDoCartao = LanceSelecionado();
-                var linhasDoCartao = Top(ordem, _ => false, (pos, a) => new LinhaNoCartao(pos.ToString(), null, a.Nome,
+                var linhasDoCartao = Top(ordem, _ => false, (pos, item) => item.T is { } t
+                    ? new LinhaNoCartao(pos.ToString(), null, t.Nome, "Técnico" + (t.Lado is null ? "" : " · " + TimePelada.Rotulo(t.Lado)),
+                        $"{Moeda(item.Pontos)} pts", t.Lado is null ? null : CartaoCompartilhado.CorDoLado(t.Lado))
+                    : LinhaDoAtleta(pos, item.A!));
+                LinhaNoCartao LinhaDoAtleta(int pos, AtletaRodada a) => new LinhaNoCartao(pos.ToString(), null, a.Nome,
                     string.Join(" · ", new[] { a.Posicao, a.TimeNome }.Where(x => !string.IsNullOrWhiteSpace(x))),
                     lanceDoCartao is { } lc ? $"{QtdDoLance(a, lc.Rotulo)} {lc.Curto}"
                         : ordenarPor == OrdemNota && a.Nota is { } nt ? $"nota {Fmt1(nt)}" : $"{Moeda(a.Pontos)} pts",
-                    a.TimeNome is null ? null : CartaoCompartilhado.CorDoLado(a.TimeNome.Contains("Amarelo", StringComparison.OrdinalIgnoreCase) ? TimePelada.Amarelo : TimePelada.Vermelho)));
+                    a.TimeNome is null ? null : CartaoCompartilhado.CorDoLado(a.TimeNome.Contains("Amarelo", StringComparison.OrdinalIgnoreCase) ? TimePelada.Amarelo : TimePelada.Vermelho));
                 var data = atletasRodada?.Data is { } d ? CartaoCompartilhado.Data(d) : "Última partida";
                 cartao = CartoesDoApp.DoRanking(NomeDaOrdem() is { } nomeOrdemCartao ? $"{nomeOrdemCartao} da rodada" : "Pontos dos atletas",
                     data + (filtroPos is null ? "" : " · " + NomePosicao(filtroPos)),
                     linhasDoCartao, null, "atletas");
-                break;
-            }
-            case AbaRanking.Tecnicos:
-            {
-                var ordem = tecnicos.OrderByDescending(t => t.Pontos ?? decimal.MinValue).ToList();
-                var linhasDoCartao = Top(ordem, _ => false, (pos, t) => new LinhaNoCartao(pos.ToString(), null, t.Nome,
-                    TimePelada.Rotulo(t.Lado) + (t.Jogou ? " · jogou a partida" : t.Atletas > 0 ? $" · {t.Atletas} atletas" : ""),
-                    t.Pontos is { } p ? $"{Moeda(p)} pts" : "—", t.Lado is null ? null : CartaoCompartilhado.CorDoLado(t.Lado)));
-                cartao = CartoesDoApp.DoRanking("Ranking dos técnicos", "Última partida", linhasDoCartao, null, "tecnicos");
                 break;
             }
         }
@@ -1109,9 +1202,9 @@
             case AbaRanking.PontosAtletas:
                 lista.Add(new("Lista dos atletas", () => Um(CartaoDoRankingAsync),
                     Dica: NomeDaOrdem() is { } o ? $"Por {o.ToLowerInvariant()}" : "Por pontos", Desligado: semAtletas));
-                break;
-            case AbaRanking.Tecnicos:
-                lista.Add(new("Ranking dos técnicos", () => Um(CartaoDoRankingAsync), Dica: "Última partida", Desligado: tecnicos.Count == 0));
+                if (ehAdmin)
+                    lista.Add(new("Cards de vários atletas", Executar: AbrirLoteAsync,
+                        Dica: "Só admin: marque quem entra e gere os cards da rodada de uma vez", Desligado: semAtletas));
                 break;
         }
         // da última partida: em todas as abas

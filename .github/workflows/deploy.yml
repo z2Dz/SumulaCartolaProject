@@ -37,6 +37,15 @@ jobs:
           sed -i "s|const base = \"/\";|const base = \"/${REPO}/\";|" wwwroot/service-worker.published.js
           grep -n "base href" wwwroot/index.html
 
+      # O CSS num arquivo só: o app.css só tem 66 @import, e o navegador só descobre cada um depois de baixar o app.css.
+      # O juntar.py gera o app.bundle.css (com os url() corrigidos) e o index.html passa a usar ele.
+      # Também ANTES do publish, para o service worker guardar o arquivo certo.
+      - name: Juntar o CSS
+        run: |
+          python3 wwwroot/css/juntar.py
+          sed -i 's|<link href="css/app.css" rel="stylesheet" />|<link href="css/app.bundle.css" rel="stylesheet" />|' wwwroot/index.html
+          grep -q 'css/app.bundle.css' wwwroot/index.html
+
       - name: Publicar o Blazor
         run: dotnet publish -c Release -o release
 

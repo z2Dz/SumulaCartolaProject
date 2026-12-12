@@ -214,7 +214,7 @@
                             <div><dt>Jogos</dt><dd>@eu.Totais.Jogos</dd></div>
                             <div><dt>Gols</dt><dd>@eu.Totais.Gols</dd></div>
                             <div><dt>Assist.</dt><dd>@eu.Totais.Assistencias</dd></div>
-                            <div><dt>Aproveit.</dt><dd>@eu.Totais.Aproveitamento%</dd></div>
+                            <div><dt>Aproveit.</dt><dd>@(aproveitamento ?? eu.Totais.Aproveitamento)%</dd></div>
                         </dl>
                         <p class="meu-atleta-ved">
                             <span class="v">@eu.Totais.Vitorias V</span>
@@ -294,6 +294,28 @@
     private bool carregando = true;
     private string? erro;
     private MeuAtleta? meuAtleta;
+    private int? aproveitamento;   // o das Estatísticas: só conta os jogos com resultado
+
+    // O meu_atleta (migração 0002) só conta as súmulas do app. Os números do "Meu jogador" saem das Estatísticas de
+    // todas as temporadas, que juntam as súmulas de papel (jogos, gols, assistências, cartões e V/E/D) com as do app.
+    private async Task JuntarTodasAsSumulas()
+    {
+        if (meuAtleta is not { } eu) return;
+        try
+        {
+            var tela = await Estatisticas.CarregarAsync(null);
+            if (tela.Atletas.FirstOrDefault(a => a.AtletaId == eu.Id) is not { } est) return;
+            eu.Totais = new TotaisAtleta
+            {
+                Jogos = est.Jogos, Vitorias = est.Vitorias, Empates = est.Empates, Derrotas = est.Derrotas,
+                Gols = est.Lance(LancesSumula.Gol), Assistencias = est.Lance(LancesSumula.Assistencia),
+                Desarmes = est.Lance(LancesSumula.Desarme), Defesas = est.Lance(LancesSumula.Defesa),
+                Amarelos = est.Lance(LancesSumula.Amarelo), Azuis = est.Lance(LancesSumula.Azul), Vermelhos = est.Lance(LancesSumula.Vermelho)
+            };
+            aproveitamento = est.Aproveitamento;
+        }
+        catch (Exception) { /* fica o que veio do app */ }
+    }
 
     // ----- mesclado com o Rivvals -----
     private bool mercadoAberto = true;
@@ -348,11 +370,10 @@
         var tMercado = Mercado.EstaAbertoAsync();
         var tProxima = Mercado.ProximaPartidaAsync();
         var tRanking = CarregarRanking();
-        var tJogo = CarregarUltimoJogo();
         var tRodada = CarregarRodada();
         mercadoAberto = await tMercado;
         proxima = await tProxima;
-        await Task.WhenAll(tRanking, tJogo, tRodada);
+        await Task.WhenAll(tRanking, tRodada);
     }
 
     private async Task CarregarRanking()
@@ -370,8 +391,8 @@
     {
         try
         {
-            var tela = await Estatisticas.CarregarAsync(DateTime.Now.Year);
-            if (tela.Jogos.Count == 0) tela = await Estatisticas.CarregarAsync(null);
+            // As estatísticas de todas as temporadas: as mesmas do "Meu jogador" (um pedido só, guardado)
+            var tela = await Estatisticas.CarregarAsync(null);
             ultimoJogo = tela.Jogos.OrderByDescending(j => j.DataHora).FirstOrDefault();
         }
         catch (Exception) { ultimoJogo = null; }
@@ -423,17 +444,19 @@
             var tarefaTorcida = CarregarTorcida();
             var tarefaMeuAtleta = Perfis.MeuAtletaAsync();   // null se a conta não tem jogador (ou sem a migração 0002)
             var tarefaRivvals = CarregarRivvals();
+            var tarefaCards = Torcidas.CardsCache is null ? Torcidas.CarregarCardsAsync() : null;
             var elenco = await tarefaElenco;
+            // o patrimônio de verdade (Models/Patrimonio), já pedido junto com o resto
+            var tarefaPatrimonio = Patrimonios.CarregarAsync(elenco);
             var salva = await tarefaSalva;
             await tarefaTorcida;
             meuAtleta = await tarefaMeuAtleta;
             await tarefaRivvals;
-            try { cards = Torcidas.CardsCache ?? await Torcidas.CarregarCardsAsync(); } catch { }   // sem a migração 32 a Home continua funcionando
+            try { cards = Torcidas.CardsCache ?? (tarefaCards is null ? cards : await tarefaCards); } catch { }   // sem a migração 32 a Home continua funcionando
             Montar(salva, elenco);
-            // o patrimônio de verdade (Models/Patrimonio): o de agora e o quanto mudou na sua última rodada
             try
             {
-                var meu = ServicoPatrimonio.Do(await Patrimonios.CarregarAsync(elenco), Autenticacao.UsuarioId);
+                var meu = ServicoPatrimonio.Do(await tarefaPatrimonio, Autenticacao.UsuarioId);
                 patrimonio = meu.Atual;
                 variacao = meu.UltimaVariacao ?? 0;
             }
@@ -442,6 +465,10 @@
         catch (ErroMercadoException ex) { erro = ex.Message; }
         catch (ErroEscalacaoException ex) { erro = ex.Message; }
         finally { carregando = false; }
+
+        // O que depende das estatísticas (a parte mais pesada): a tela já aparece e isto completa depois
+        StateHasChanged();
+        await Task.WhenAll(CarregarUltimoJogo(), JuntarTodasAsSumulas());
     }
 
     private async Task CarregarTorcida()

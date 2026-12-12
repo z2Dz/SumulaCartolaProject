@@ -156,6 +156,31 @@ export async function enviar() {
     return 'baixado';
 }
 
+// Todas as imagens da prévia de uma vez (o lote do admin no Ranking). Devolve "compartilhado", "cancelado" ou "baixado".
+export async function enviarTodos() {
+    if (prontos.length === 0) return 'cancelado';
+    const arquivos = prontos.map(p => new File([p.blob], p.arquivo, { type: 'image/png' }));
+    if (navigator.canShare && navigator.canShare({ files: arquivos })) {
+        try {
+            await navigator.share({ files: arquivos });
+            return 'compartilhado';
+        } catch (erro) {
+            if (erro && erro.name === 'AbortError') return 'cancelado';
+        }
+    }
+    // Sem compartilhar vários: baixa um por um (o navegador pode pedir para permitir vários downloads)
+    for (const p of prontos) {
+        const a = document.createElement('a');
+        a.href = p.url;
+        a.download = p.arquivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        await new Promise(ok => setTimeout(ok, 250));
+    }
+    return 'baixado';
+}
+
 export function descartar() {
     for (const p of prontos) if (p?.url) URL.revokeObjectURL(p.url);
     if (pronto?.url && !prontos.includes(pronto)) URL.revokeObjectURL(pronto.url);

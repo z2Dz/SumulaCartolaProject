@@ -20,7 +20,46 @@ public class ServicoEstatisticas(Supabase.Client supabase)
     private readonly Dictionary<int, (DateTime Em, Task<TelaEstatisticas> Pedido)> guardadas = new();
 
     /// <summary>Esquece as estatísticas guardadas (o admin, ao finalizar ou reabrir).</summary>
-    public void EsquecerGuardadas() => guardadas.Clear();
+    public void EsquecerGuardadas()
+    {
+        guardadas.Clear();
+        papelGuardado = null;
+    }
+
+    // As súmulas de PAPEL (Temporada), cruas: baixadas UMA vez e usadas por todos os anos (antes cada ano baixava
+    // tudo de novo, em pedaços, um depois do outro). Guardadas o mesmo tempo que as estatísticas.
+    private sealed record PapelBruto(List<TemporadaJogoDb> Jogos, List<TemporadaJogoAtletaDb> Linhas, Dictionary<Guid, AtletaDaFichaDb> Cadastro);
+    private (DateTime Em, Task<PapelBruto> Pedido)? papelGuardado;
+
+    private async Task<PapelBruto> PapelAsync()
+    {
+        if (papelGuardado is not { } g || DateTime.UtcNow - g.Em > Validade || g.Pedido.IsFaulted || g.Pedido.IsCanceled)
+            papelGuardado = g = (DateTime.UtcNow, LerPapelAsync());
+        try { return await g.Pedido; }
+        catch { papelGuardado = null; throw; }
+    }
+
+    private async Task<PapelBruto> LerPapelAsync()
+    {
+        var jogos = new List<TemporadaJogoDb>();
+        for (var de = 0; ; de += 1000)
+        {
+            var pagina = (await supabase.From<TemporadaJogoDb>().Order("id", Ordering.Ascending).Range(de, de + 999).Get()).Models;
+            jogos.AddRange(pagina);
+            if (pagina.Count < 1000) break;
+        }
+        if (jogos.Count == 0) return new(jogos, new(), new());
+
+        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO
+        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(150).Select(async bloco =>
+                (await supabase.From<TemporadaJogoAtletaDb>().Filter("jogo_id", Operator.In, bloco.ToList()).Get()).Models)))
+            .SelectMany(x => x).ToList();
+        var ids = linhas.Select(l => l.AtletaId).Distinct().Select(id => (object)id.ToString());
+        var cadastro = (await Task.WhenAll(ids.Chunk(80).Select(async bloco =>
+                (await supabase.From<AtletaDaFichaDb>().Filter("id", Operator.In, bloco.ToList()).Get()).Models)))
+            .SelectMany(x => x).GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First());
+        return new(jogos, linhas, cadastro);
+    }
 
     /// <summary>Ano null = todas as temporadas. Guardado por uns minutos (não altere a tela devolvida).</summary>
     public async Task<TelaEstatisticas> CarregarAsync(int? ano)
@@ -120,27 +159,16 @@ public class ServicoEstatisticas(Supabase.Client supabase)
 
     private async Task JuntarPapelAsync(TelaEstatisticas tela, int? ano)
     {
-        // Os jogos de papel, todos (de 1000 em 1000), e só os do ano escolhido
-        var jogos = new List<TemporadaJogoDb>();
-        for (var de = 0; ; de += 1000)
-        {
-            var pagina = (await supabase.From<TemporadaJogoDb>().Order("id", Ordering.Ascending).Range(de, de + 999).Get()).Models;
-            jogos.AddRange(pagina);
-            if (pagina.Count < 1000) break;
-        }
-        if (ano is { } esse) jogos = jogos.Where(j => j.Data.Year == esse).ToList();
+        // Os jogos de papel (baixados uma vez para todos os anos: PapelAsync), só os do ano escolhido
+        var papel = await PapelAsync();
+        var jogos = ano is { } esse ? papel.Jogos.Where(j => j.Data.Year == esse).ToList() : papel.Jogos;
         if (jogos.Count == 0) return;
-
-        var linhas = new List<TemporadaJogoAtletaDb>();
-        foreach (var bloco in jogos.Select(j => (object)j.Id).Chunk(80))
-            linhas.AddRange((await supabase.From<TemporadaJogoAtletaDb>().Filter("jogo_id", Operator.In, bloco.ToList()).Get()).Models);
+        var doPeriodo = jogos.Select(j => j.Id).ToHashSet();
+        var linhas = papel.Linhas.Where(l => doPeriodo.Contains(l.JogoId)).ToList();
 
         // Quem só jogou no papel não veio da função estatisticas: nome, foto e posições saem da tabela de atletas
-        var faltam = linhas.Select(l => l.AtletaId).Distinct().Where(id => tela.Atletas.All(a => a.AtletaId != id)).ToList();
-        var cadastro = new Dictionary<Guid, AtletaDaFichaDb>();
-        foreach (var bloco in faltam.Select(id => (object)id.ToString()).Chunk(80))
-            foreach (var a in (await supabase.From<AtletaDaFichaDb>().Filter("id", Operator.In, bloco.ToList()).Get()).Models)
-                cadastro[a.Id] = a;
+        var naTela = tela.Atletas.Select(a => a.AtletaId).ToHashSet();
+        var cadastro = papel.Cadastro.Where(kv => !naTela.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var eu = Guid.TryParse(supabase.Auth.CurrentUser?.Id, out var u) ? u : (Guid?)null;
         var nomes = tela.Atletas.ToDictionary(a => a.AtletaId, a => a.Nome);
         foreach (var a in cadastro.Values) nomes[a.Id] = a.Nome;
@@ -152,9 +180,11 @@ public class ServicoEstatisticas(Supabase.Client supabase)
                 if (!ultimoNoApp.TryGetValue(q.AtletaId, out var d) || j.DataHora > d) ultimoNoApp[q.AtletaId] = j.DataHora!.Value;
 
         var ultimoNoPapel = new Dictionary<Guid, (DateTimeOffset Data, TemporadaJogoAtletaDb Linha)>();
+        var porJogo = linhas.GroupBy(l => l.JogoId).ToDictionary(g => g.Key, g => g.ToList());
+        var porAtleta = tela.Atletas.ToDictionary(a => a.AtletaId);
         foreach (var jogo in jogos)
         {
-            var doJogo = linhas.Where(l => l.JogoId == jogo.Id).ToList();
+            var doJogo = porJogo.TryGetValue(jogo.Id, out var dj) ? dj : new List<TemporadaJogoAtletaDb>();
             if (doJogo.Count == 0) continue;
             var data = new DateTimeOffset(jogo.Data.Date, Brasilia);
             // Placar do papel: gols do lado + gols contra do outro lado (igual à migração 0009)
@@ -189,7 +219,7 @@ public class ServicoEstatisticas(Supabase.Client supabase)
 
             foreach (var l in doJogo)
             {
-                var a = tela.Atletas.FirstOrDefault(x => x.AtletaId == l.AtletaId);
+                var a = porAtleta.GetValueOrDefault(l.AtletaId);
                 if (a is null)
                 {
                     var c = cadastro.GetValueOrDefault(l.AtletaId);
@@ -203,6 +233,7 @@ public class ServicoEstatisticas(Supabase.Client supabase)
                         EuMesmo = eu is not null && c?.UsuarioId == eu
                     };
                     tela.Atletas.Add(a);
+                    porAtleta[a.AtletaId] = a;
                 }
                 a.Jogos++;
                 var meu = l.Lado == "vermelho" ? vermelho - amarelo : amarelo - vermelho;

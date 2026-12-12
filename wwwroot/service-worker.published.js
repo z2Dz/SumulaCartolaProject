@@ -9,7 +9,11 @@ self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
 const cacheNamePrefix = 'offline-cache-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [/\.dll$/, /\.pdb$/, /\.wasm/, /\.html/, /\.js$/, /\.json$/, /\.css$/, /\.woff$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.blat$/, /\.dat$/, /\.webmanifest$/];
-const offlineAssetsExclude = [/^service-worker\.js$/];
+// heic-to.js (~3 MB): o conversor de foto do iPhone, baixado só quando alguém manda uma foto HEIC (js/foto-heic.js).
+// Os CSS separados: o site publicado usa só o css/app.bundle.css (o deploy junta os 66 arquivos num só: css/juntar.py).
+// icudt_CJK / icudt_no_CJK: dados de idioma que o app nunca usa (o português está no icudt_EFIGS). Se um dia
+// precisar, o .NET baixa direto da rede.
+const offlineAssetsExclude = [/^service-worker\.js$/, /heic-to\.js$/, /^css\/(?!app\.bundle\.css$).*\.css$/, /icudt_(CJK|no_CJK)\.[^/]*\.dat$/];
 
 // Replace with your base path if you are hosting on a subfolder. Ensure there is a trailing '/'.
 const base = "/";
