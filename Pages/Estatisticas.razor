@@ -409,9 +409,9 @@
     private ElementReference retroTrilho, retroBolinhas;
     private int? retroAno;
 
-    private enum ModoResumo { Jogo, Mes, Temporada }
+    private enum ModoResumo { Jogo, Mes, Temporada, Listas }
     private static readonly (ModoResumo, string)[] ModosDeResumo =
-        [(ModoResumo.Jogo, "Último jogo"), (ModoResumo.Mes, "Mês"), (ModoResumo.Temporada, "Temporada")];
+        [(ModoResumo.Jogo, "Último jogo"), (ModoResumo.Mes, "Mês"), (ModoResumo.Temporada, "Temporada"), (ModoResumo.Listas, "Listas")];
     private ModoResumo retroModo = ModoResumo.Jogo;
     private List<int> retroMeses = new();
     private int retroMes, retroAnoMes;
@@ -480,6 +480,13 @@
                 retroImagens = CalculoDaRetrospectiva.MontarMes(doAno, retroAnoMes, retroMes, todas, premios, quadro is null ? null : quadro.De);
                 cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Resumo · {CalculoDaRetrospectiva.Mes(retroMes)} {retroAnoMes}",
                     $"resumo-{retroAnoMes}-{retroMes:00}");
+            }
+            else if (retroModo == ModoResumo.Listas)
+            {
+                // A artilharia e os cartões completos do período escolhido
+                retroImagens = CalculoDaRetrospectiva.MontarListas(tela, retroAno);
+                var periodo = retroAno?.ToString() ?? "Geral";
+                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Listas · {periodo}", $"listas-{periodo.ToLowerInvariant()}");
             }
             else
             {

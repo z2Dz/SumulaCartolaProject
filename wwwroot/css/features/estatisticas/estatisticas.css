@@ -807,8 +807,9 @@
 /* Os resumos: último jogo, mês ou temporada */
 .retro-modos {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: .3rem;
+    grid-template-columns: repeat(4, auto);
+    justify-content: space-between;
+    gap: .2rem;
     margin: .2rem 0 .6rem;
     padding: .25rem;
     border: 1px solid rgba(255, 255, 255, .1);
@@ -816,13 +817,14 @@
 }
 
     .retro-modos button {
-        padding: .45rem .5rem;
+        padding: .45rem .65rem;
         border: 0;
         border-radius: 999px;
         background: none;
         color: inherit;
         font-weight: 700;
-        font-size: .85rem;
+        font-size: .8rem;
+        white-space: nowrap;
         cursor: pointer;
         opacity: .7;
     }

@@ -51,10 +51,11 @@ public sealed record ParteRetro(int Valor, string Cor, string? CorTexto = null);
 /// <param name="Contra">Duas fotos com um "x" no meio (rivalidade) em vez de lado a lado (dupla).</param>
 /// <param name="Sequencia">Os quadradinhos dos resultados: "V", "E" e "D" (ex.: "VVEVV").</param>
 /// <param name="Posicao">O número da colocação à esquerda ("1"), na CorPosicao.</param>
+/// <param name="Contagens">Na tabela de cartões: um cartãozinho na cor com o número de cada tipo, antes do total.</param>
 public sealed record LinhaRetro(
     List<VagaNoCartao> Fotos, string Categoria, string Nome, string Valor, string Unidade,
     string? Lance = null, string? Medalha = null, string? Voto = null, bool Ruim = false, bool Contra = false,
-    string? Sequencia = null, string? Posicao = null, string? CorPosicao = null);
+    string? Sequencia = null, string? Posicao = null, string? CorPosicao = null, List<ParteRetro>? Contagens = null);
 
 /// <summary>Uma imagem da retrospectiva, antes de virar cartão.</summary>
 /// <param name="Chave">Para a lista de marcar/desmarcar ("capa", "craque"...).</param>
@@ -742,6 +743,124 @@ public static class CalculoDaRetrospectiva
             .Select(j => j.DataHora!.Value.ToLocalTime().Month).Distinct().OrderByDescending(m => m).ToList();
 
     public static string Mes(int mes) => NomeDoMes(mes);
+
+    // =================================================================
+    // AS LISTAS COMPLETAS: a artilharia e os cartões de todos do período, em tabela ("tabela"),
+    // até 30 por imagem (duas colunas de 15). Lista maior vira várias imagens.
+    // Empate: a mesma colocação ("3" duas vezes), como na tela Gols.
+    // =================================================================
+    private const int PorImagem = 30;
+
+    public static List<ImagemRetro> MontarListas(TelaEstatisticas tela, int? ano)
+    {
+        var d = new Dados(tela, ano, null);
+        var periodo = ano?.ToString() ?? "geral";
+        var cores = new[] { "#F5C518", "#C9D4CE", "#C98A4B" };
+        string? Cor(int pos) => pos <= 3 ? cores[pos - 1] : null;
+        var imagens = new List<ImagemRetro>();
+
+        // Artilharia: mais gols; empate na colocação; na ordem, quem jogou menos vem antes
+        var art = d.Jogaram.Where(a => a.Lance(LancesSumula.Gol) > 0)
+            .OrderByDescending(a => a.Lance(LancesSumula.Gol)).ThenBy(a => a.Jogos).ThenBy(a => a.Nome).ToList();
+        var linhasArt = new List<LinhaRetro>();
+        for (var i = 0; i < art.Count; i++)
+        {
+            var a = art[i];
+            var gols = a.Lance(LancesSumula.Gol);
+            var pos = i > 0 && art[i - 1].Lance(LancesSumula.Gol) == gols ? int.Parse(linhasArt[i - 1].Posicao!) : i + 1;
+            linhasArt.Add(new LinhaRetro(d.Fotos(a.AtletaId), $"{a.Jogos} {(a.Jogos == 1 ? "jogo" : "jogos")} · {N((double)gols / Math.Max(1, a.Jogos), "0.00")} por jogo",
+                a.Nome, gols.ToString(), "", Posicao: pos.ToString(), CorPosicao: Cor(pos)));
+        }
+        var totalGols = art.Sum(a => a.Lance(LancesSumula.Gol));
+        imagens.AddRange(Paginas("artilharia", "Artilharia", $"Artilharia {periodo}", linhasArt,
+            $"{totalGols} gols de {art.Count} {(art.Count == 1 ? "atleta" : "atletas")}"));
+
+        // Garçons: mais assistências
+        string Jogos(int n) => $"{n} {(n == 1 ? "jogo" : "jogos")}";
+        imagens.AddRange(Paginas("garcons", "Garçons", $"Garçons {periodo}", Classificar(d, d.Jogaram,
+            a => a.Lance(LancesSumula.Assistencia), v => ((int)v).ToString(),
+            a => $"{Jogos(a.Jogos)} · {N((double)a.Lance(LancesSumula.Assistencia) / Math.Max(1, a.Jogos), "0.00")} por jogo"),
+            $"{d.Jogaram.Sum(a => a.Lance(LancesSumula.Assistencia))} assistências"));
+
+        // Médias por jogo: gols por jogo, só de quem jogou o mínimo de jogos
+        imagens.AddRange(Paginas("medias", "Médias por jogo", $"Médias {periodo}", Classificar(d, d.Jogaram.Where(a => a.Jogos >= d.MinJogos),
+            a => (double)a.Lance(LancesSumula.Gol) / a.Jogos, v => N(v, "0.00"),
+            a => $"{a.Lance(LancesSumula.Gol)} gols em {Jogos(a.Jogos)}"),
+            $"Gols por jogo · mínimo de {d.MinJogos} jogos"));
+
+        // Xerifes e paredões: desarmes e defesas existem só nas súmulas lance a lance (os jogos dele no app)
+        imagens.AddRange(Paginas("xerifes", "Xerifes", $"Xerifes {periodo}", Classificar(d, d.Jogaram,
+            a => a.Lance(LancesSumula.Desarme), v => ((int)v).ToString(),
+            a => $"{Jogos(a.JogosApp)} na súmula · {N((double)a.Lance(LancesSumula.Desarme) / Math.Max(1, a.JogosApp), "0.0")} por jogo"),
+            "Desarmes · só súmulas lance a lance"));
+        imagens.AddRange(Paginas("paredoes", "Paredões", $"Paredões {periodo}", Classificar(d, d.Jogaram,
+            a => a.Lance(LancesSumula.Defesa), v => ((int)v).ToString(),
+            a => $"{Jogos(a.JogosApp)} na súmula · {N((double)a.Lance(LancesSumula.Defesa) / Math.Max(1, a.JogosApp), "0.0")} por jogo"),
+            "Defesas · só súmulas lance a lance"));
+
+        // Cartões: o total; empate na colocação; na ordem, o mais grave antes (vermelho, azul, amarelo)
+        int Am(AtletaEstatistica a) => a.Lance(LancesSumula.Amarelo);
+        int Az(AtletaEstatistica a) => a.Lance(LancesSumula.Azul);
+        int Ve(AtletaEstatistica a) => a.Lance(LancesSumula.Vermelho);
+        var car = d.Jogaram.Where(a => Am(a) + Az(a) + Ve(a) > 0)
+            .OrderByDescending(a => Am(a) + Az(a) + Ve(a)).ThenByDescending(Ve).ThenByDescending(Az).ThenBy(a => a.Nome).ToList();
+        var linhasCar = new List<LinhaRetro>();
+        for (var i = 0; i < car.Count; i++)
+        {
+            var a = car[i];
+            var total = Am(a) + Az(a) + Ve(a);
+            var pos = i > 0 && Am(car[i - 1]) + Az(car[i - 1]) + Ve(car[i - 1]) == total ? int.Parse(linhasCar[i - 1].Posicao!) : i + 1;
+            var partes = new List<ParteRetro>();
+            if (Am(a) > 0) partes.Add(new(Am(a), Amarelo));
+            if (Az(a) > 0) partes.Add(new(Az(a), "#3B82F6"));
+            if (Ve(a) > 0) partes.Add(new(Ve(a), Vermelho));
+            linhasCar.Add(new LinhaRetro(d.Fotos(a.AtletaId), $"{a.Jogos} {(a.Jogos == 1 ? "jogo" : "jogos")}", a.Nome, total.ToString(), "",
+                Ruim: true, Posicao: pos.ToString(), Contagens: partes));
+        }
+        var am = car.Sum(Am); var az = car.Sum(Az); var ve = car.Sum(Ve);
+        var resumo = string.Join(" · ", new[] { am > 0 ? $"{am} amarelos" : null, az > 0 ? $"{az} azuis" : null, ve > 0 ? $"{ve} vermelhos" : null }
+            .Where(x => x is not null));
+        imagens.AddRange(Paginas("cartoes", "Cartões", $"Cartões {periodo}", linhasCar, resumo));
+        return imagens;
+    }
+
+    /// <summary>
+    /// Uma lista em ordem: o maior valor primeiro (só quem tem mais que zero); empate divide a colocação,
+    /// e na ordem quem jogou menos vem antes. O pódio sai em ouro, prata e bronze.
+    /// </summary>
+    private static List<LinhaRetro> Classificar(Dados d, IEnumerable<AtletaEstatistica> atletas, Func<AtletaEstatistica, double> valor,
+        Func<double, string> texto, Func<AtletaEstatistica, string> embaixo)
+    {
+        var cores = new[] { "#F5C518", "#C9D4CE", "#C98A4B" };
+        var lista = atletas.Select(a => (A: a, V: valor(a))).Where(x => x.V > 0)
+            .OrderByDescending(x => x.V).ThenBy(x => x.A.Jogos).ThenBy(x => x.A.Nome).ToList();
+        var linhas = new List<LinhaRetro>();
+        var pos = 0;
+        for (var i = 0; i < lista.Count; i++)
+        {
+            if (i == 0 || Math.Abs(lista[i - 1].V - lista[i].V) > 1e-9) pos = i + 1;
+            var (a, v) = lista[i];
+            linhas.Add(new LinhaRetro(d.Fotos(a.AtletaId), embaixo(a), a.Nome, texto(v), "",
+                Posicao: pos.ToString(), CorPosicao: pos <= 3 ? cores[pos - 1] : null));
+        }
+        return linhas;
+    }
+
+    /// <summary>A lista dividida em imagens iguais (até 30 cada). Nome = "Artilharia 1/2" na lista do admin.</summary>
+    private static IEnumerable<ImagemRetro> Paginas(string chave, string nome, string titulo, List<LinhaRetro> linhas, string observacao)
+    {
+        if (linhas.Count == 0) yield break;
+        var paginas = (linhas.Count + PorImagem - 1) / PorImagem;
+        var por = (linhas.Count + paginas - 1) / paginas;
+        for (var p = 0; p < paginas; p++)
+        {
+            var parte = linhas.Skip(p * por).Take(por).ToList();
+            var sufixo = paginas > 1 ? $" {p + 1}/{paginas}" : "";
+            yield return new ImagemRetro($"{chave}{p + 1}", nome + sufixo,
+                paginas > 1 ? $"Lista completa · parte {p + 1} de {paginas}" : "Lista completa", titulo,
+                [new BlocoRetro("tabela", Colunas: parte.Count > 15 ? 2 : 1, Linhas: parte)], observacao);
+        }
+    }
 
     /// <summary>Um destaque do jogo antes de juntar os iguais.</summary>
     private sealed record ItemDoJogo(string Categoria, string Valor, string Unidade, Guid Atleta,

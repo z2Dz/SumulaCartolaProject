@@ -1483,6 +1483,11 @@ async function corpoRetro(c, k) {
 
     // As alturas: primeiro a natural; se passar, encolhe as linhas (até 92) e os quadradinhos (até 112)
     const disponivel = fim - TOPO_CORPO - RETRO_ESPACO * Math.max(0, blocos.length - 1);
+    // A tabela sozinha na imagem: as linhas crescem (até 100) para ocupar o espaço
+    if (blocos.length === 1 && blocos[0].tipo === 'tabela') {
+        const n = Math.ceil((blocos[0].linhas || []).length / (blocos[0].colunas || 1));
+        blocos[0].alturaDaLinha = Math.max(TABELA_H, Math.min(100, Math.floor((disponivel + TABELA_ESPACO) / Math.max(1, n)) - TABELA_ESPACO));
+    }
     let linhaH = 128, gradeH = 150;
     const total = () => blocos.reduce((s, b) => s + alturaDoBloco(b, linhaH, gradeH), 0);
     while (total() > disponivel && (linhaH > 92 || gradeH > 112)) {
@@ -1508,6 +1513,7 @@ async function corpoRetro(c, k) {
         else if (b.tipo === 'placar') await retroPlacar(c, b, y, h);
         else if (b.tipo === 'craque') await retroCraque(c, b, y, gradeH);
         else if (b.tipo === 'linhas') await retroLinhas(c, b.linhas || [], y, linhaH);
+        else if (b.tipo === 'tabela') await retroTabela(c, b.linhas || [], b.colunas || 1, y, b.alturaDaLinha || TABELA_H);
         else if (b.tipo === 'mini') await retroMini(c, b.linhas || [], b.colunas || 2, y, linhaH);
         else if (b.tipo === 'duelo') await retroDuelo(c, b, y, h);
         else if (b.tipo === 'calendario') await retroCalendario(c, b.meses || [], b.colunas || 3, y, gradeH);
@@ -1526,6 +1532,7 @@ function alturaDoBloco(b, linhaH, gradeH) {
         case 'placar': return 230;
         case 'craque': { const n = linhasDaGrade((b.itens || []).length); return 320 + 24 + n * gradeH + (n - 1) * 14; }
         case 'linhas': { const n = (b.linhas || []).length; return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
+        case 'tabela': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 1)); return n * (b.alturaDaLinha || TABELA_H) + Math.max(0, n - 1) * TABELA_ESPACO; }
         case 'mini': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 2)); return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'duelo': return 170;
         case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
@@ -1856,4 +1863,58 @@ async function retroCalendario(c, meses, colunas, y0, h) {
         escrever(c, `${m.golsVermelho} x ${m.golsAmarelo} gols`, x + pad, y + h - pad * 0.8, { fonte: `600 ${Math.round(h * 0.12)}px "Barlow"`, cor: cor('--rv-texto-suave'), max: bw });
         c.restore();
     }
+}
+
+// A tabela compacta (artilharia e cartões completos): até 15 por coluna, a 1ª coluna inteira antes da 2ª.
+// Cada linha: a colocação, a foto, o nome com uma linha pequena embaixo e o número; nos cartões, um
+// cartãozinho na cor com o número de cada tipo antes do total.
+const TABELA_H = 60, TABELA_ESPACO = 8;
+
+async function retroTabela(c, linhas, colunas, y0, h) {
+    const espaco = 14, w = (L - 2 * M - espaco * (colunas - 1)) / colunas;
+    const porColuna = Math.ceil(linhas.length / colunas);
+    for (const [i, l] of linhas.entries()) {
+        const col = Math.floor(i / porColuna), lin = i % porColuna;
+        await retroLinhaDaTabela(c, l, M + col * (w + espaco), y0 + lin * (h + TABELA_ESPACO), w, h);
+    }
+}
+
+async function retroLinhaDaTabela(c, l, x, y, w, h) {
+    painel(c, x, y, w, h, 14);
+    const k = Math.min(1.45, h / TABELA_H);   // tudo cresce junto com a linha
+    const px = v => Math.round(v * k);
+    const cy = y + h / 2;
+    escrever(c, l.posicao || '', x + px(30), cy + px(12), { fonte: `700 ${px(34)}px "Barlow Condensed"`, cor: l.corPosicao || cor('--rv-texto-suave'), max: px(44), alinhar: 'center' });
+
+    const r = px(22), fx = x + px(58) + r;
+    const v = (l.fotos || [])[0];
+    if (v) {
+        bolinha(c, fx, cy, r + 3, cor('--rv-fundo'));
+        await foto(c, v, fx, cy, r);
+        c.beginPath();
+        c.arc(fx, cy, r, 0, Math.PI * 2);
+        c.lineWidth = 3;
+        c.strokeStyle = l.ruim ? cor('--rv-negativo') : cor('--rv-destaque');
+        c.stroke();
+    }
+
+    // O total à direita
+    let dx = x + w - px(18);
+    const fonteTotal = `700 ${px(38)}px "Barlow Condensed"`;
+    escrever(c, l.valor || '', dx, cy + px(13), { fonte: fonteTotal, cor: cor('--rv-texto'), max: px(90), alinhar: 'right' });
+    c.font = fonteTotal;
+    dx -= Math.max(c.measureText(l.valor || '').width, px(30)) + px(14);
+
+    // O nome e, embaixo, os cartõezinhos de cada tipo (nos cartões) e a linha pequena
+    const tx = fx + r + px(14), max = dx - tx - 6;
+    escrever(c, l.nome || '', tx, cy - px(2), { fonte: `600 ${px(25)}px "Barlow"`, cor: cor('--rv-texto'), max });
+    let sx = tx;
+    for (const p of l.contagens || []) {
+        const cw = px(11), ch = px(15), fonte = `700 ${px(19)}px "Barlow Condensed"`;
+        retangulo(c, sx, cy + px(20) - ch + px(1), cw, ch, 2, p.cor, null);
+        c.font = fonte;
+        escrever(c, String(p.valor), sx + cw + px(4), cy + px(20), { fonte, cor: cor('--rv-texto'), max: px(40) });
+        sx += cw + px(4) + c.measureText(String(p.valor)).width + px(10);
+    }
+    if (l.categoria) escrever(c, (sx > tx ? '· ' : '') + l.categoria, sx, cy + px(20), { fonte: `500 ${px(17)}px "Barlow"`, cor: cor('--rv-texto-suave'), max: Math.max(10, dx - sx - 6) });
 }
