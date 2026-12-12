@@ -483,8 +483,9 @@
             }
             else if (retroModo == ModoResumo.Listas)
             {
-                // A artilharia e os cartões completos do período escolhido
-                retroImagens = CalculoDaRetrospectiva.MontarListas(tela, retroAno);
+                // A artilharia e os cartões completos do período escolhido, com os números da Temporada
+                // (súmulas do app + jogos de papel + totais digitados pelo admin)
+                retroImagens = CalculoDaRetrospectiva.MontarListas(await Servico.ListasAsync(retroAno), retroAno);
                 var periodo = retroAno?.ToString() ?? "Geral";
                 cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Listas · {periodo}", $"listas-{periodo.ToLowerInvariant()}");
             }

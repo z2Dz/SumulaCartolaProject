@@ -10,7 +10,7 @@ namespace SumulaCartolaProject.Servicos;
 public class ErroEstatisticasException(string mensagem) : Exception(mensagem);
 
 /// <summary>Tela de Estatísticas: uma chamada à função estatisticas (migração 0003).</summary>
-public class ServicoEstatisticas(Supabase.Client supabase)
+public class ServicoEstatisticas(Supabase.Client supabase, ServicoTemporada temporada)
 {
     // Horário de Brasília (sem horário de verão desde 2019). O ano do filtro também é o de Brasília.
     private static readonly TimeSpan Brasilia = TimeSpan.FromHours(-3);
@@ -298,6 +298,92 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         foreach (var anoDoPapel in jogos.Select(j => j.Data.Year).Distinct())
             if (!tela.Anos.Contains(anoDoPapel)) tela.Anos.Add(anoDoPapel);
         tela.Anos = tela.Anos.OrderByDescending(x => x).ToList();
+    }
+
+    /// <summary>
+    /// A tela das LISTAS (artilharia, garçons, médias e cartões): a de sempre (app + papel jogo a jogo) com os
+    /// números da Temporada do admin por cima (temporada_resumo: súmulas + jogos lançados + TOTAIS DIGITADOS).
+    /// Sem isso as listas só contavam as súmulas jogo a jogo e perdiam o que foi digitado como total do ano.
+    /// Ano null = a soma de todos os anos. Devolve uma cópia (a tela guardada não muda).
+    /// </summary>
+    public async Task<TelaEstatisticas> ListasAsync(int? ano)
+    {
+        var origem = await CarregarAsync(ano);
+        var copia = new TelaEstatisticas
+        {
+            Anos = origem.Anos.ToList(),
+            Jogos = origem.Jogos,
+            Atletas = origem.Atletas.Select(a => new AtletaEstatistica
+            {
+                AtletaId = a.AtletaId, Nome = a.Nome, FotoUrl = a.FotoUrl, Posicoes = a.Posicoes, Ativo = a.Ativo,
+                EuMesmo = a.EuMesmo, Jogos = a.Jogos, JogosApp = a.JogosApp, Vitorias = a.Vitorias, Empates = a.Empates,
+                Derrotas = a.Derrotas, Lances = new Dictionary<string, int>(a.Lances), Ultimo = a.Ultimo
+            }).ToList()
+        };
+
+        // O resumo da Temporada de cada ano do período, somado por atleta
+        var anos = ano is { } esse ? new List<int> { esse } : origem.Anos.ToList();
+        if (ano is null)
+        {
+            // Geral: também os anos que só têm totais digitados (sem nenhuma súmula)
+            try
+            {
+                var cfg = (await supabase.From<TemporadaConfigDb>().Range(0, 999).Get()).Models;
+                anos = anos.Union(cfg.Select(c => c.Ano)).Distinct().ToList();
+            }
+            catch (Exception) { /* fica com os anos das súmulas */ }
+        }
+        List<ResumoTemporada>[] porAno;
+        try { porAno = await Task.WhenAll(anos.Select(temporada.ResumoAsync)); }
+        catch (Exception) { return copia; /* sem o resumo: fica o que veio das súmulas */ }
+        var resumo = porAno.SelectMany(x => x).GroupBy(r => r.AtletaId).ToDictionary(g => g.Key, g => new ResumoTemporada
+        {
+            AtletaId = g.Key, Nome = g.First().Nome, Jogos = g.Sum(r => r.Jogos), Gols = g.Sum(r => r.Gols),
+            Assistencias = g.Sum(r => r.Assistencias), GolsContra = g.Sum(r => r.GolsContra),
+            Amarelos = g.Sum(r => r.Amarelos), Azuis = g.Sum(r => r.Azuis), Vermelhos = g.Sum(r => r.Vermelhos)
+        });
+        if (resumo.Count == 0) return copia;
+
+        // Quem só aparece nos totais digitados: nome, foto e posições saem da tabela de atletas
+        var porAtleta = copia.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First());
+        var faltam = resumo.Keys.Where(id => !porAtleta.ContainsKey(id)).Select(id => (object)id.ToString()).ToList();
+        var cadastro = new Dictionary<Guid, AtletaDaFichaDb>();
+        try
+        {
+            cadastro = (await Task.WhenAll(faltam.Chunk(80).Select(async bloco =>
+                    (await supabase.From<AtletaDaFichaDb>().Filter("id", Operator.In, bloco.ToList()).Get()).Models)))
+                .SelectMany(x => x).GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First());
+        }
+        catch (Exception) { /* sem foto */ }
+        var eu = Guid.TryParse(supabase.Auth.CurrentUser?.Id, out var u) ? u : (Guid?)null;
+
+        foreach (var r in resumo.Values)
+        {
+            if (!porAtleta.TryGetValue(r.AtletaId, out var a))
+            {
+                var c = cadastro.GetValueOrDefault(r.AtletaId);
+                a = new AtletaEstatistica
+                {
+                    AtletaId = r.AtletaId,
+                    Nome = c?.Nome ?? r.Nome,
+                    FotoUrl = c?.FotoUrl,
+                    Posicoes = (c?.Posicoes ?? new()).Select(PosicoesAtleta.Sigla).Where(s => s != "").Distinct().ToList(),
+                    Ativo = c?.Ativo ?? true,
+                    EuMesmo = eu is not null && c?.UsuarioId == eu
+                };
+                copia.Atletas.Add(a);
+                porAtleta[a.AtletaId] = a;
+            }
+            // O resumo já inclui as súmulas: fica o maior (se uma parte do resumo falhar, não perde o que já tinha)
+            a.Jogos = Math.Max(a.Jogos, r.Jogos);
+            foreach (var (chave, n) in new[]
+                     {
+                         (LancesSumula.Gol, r.Gols), (LancesSumula.Assistencia, r.Assistencias), (LancesSumula.GolContra, r.GolsContra),
+                         (LancesSumula.Amarelo, r.Amarelos), (LancesSumula.Azul, r.Azuis), (LancesSumula.Vermelho, r.Vermelhos),
+                     })
+                if (n > a.Lance(chave)) a.Lances[chave] = n;
+        }
+        return copia;
     }
 
     private static void Somar(Dictionary<string, int> d, string chave, int n)
