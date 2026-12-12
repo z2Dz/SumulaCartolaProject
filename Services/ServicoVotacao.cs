@@ -11,6 +11,9 @@ public sealed class QuadroDeMedalhas(TelaEstatisticas tela, IReadOnlyList<Premio
 {
     private readonly Dictionary<Guid, List<Conquista>> calculadas = new();
 
+    /// <summary>As vitórias na votação pós-jogo (todas as partidas fechadas): a retrospectiva conta por categoria.</summary>
+    public IReadOnlyList<PremioDaVotacao> Premios => premios;
+
     /// <summary>Todas as medalhas do atleta (ganhas e não).</summary>
     public List<Conquista> De(Guid atletaId)
     {

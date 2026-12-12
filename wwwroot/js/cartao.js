@@ -126,6 +126,7 @@ async function desenhar(cartao) {
     else if (cartao.tipo === 'atleta') await corpoAtleta(c, cartao);
     else if (cartao.tipo === 'top3') await corpoTop3(c, cartao);
     else if (cartao.tipo === 'carta') await corpoCarta(c, cartao);
+    else if (cartao.tipo === 'retro') await corpoRetro(c, cartao);
     else await corpoRanking(c, cartao);
 
     await rodape(c);
@@ -170,6 +171,34 @@ export async function enviarTodos() {
     }
     // Sem compartilhar vários: baixa um por um (o navegador pode pedir para permitir vários downloads)
     for (const p of prontos) {
+        const a = document.createElement('a');
+        a.href = p.url;
+        a.download = p.arquivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        await new Promise(ok => setTimeout(ok, 250));
+    }
+    return 'baixado';
+}
+
+// Só as imagens escolhidas (a prévia da retrospectiva), pelos índices na ordem da prévia.
+// Devolve "compartilhado", "cancelado" ou "baixado". baixar = true baixa direto, sem abrir o compartilhar.
+export async function enviarEscolhidos(indices, baixar) {
+    const escolhidos = (indices || []).map(i => prontos[i]).filter(Boolean);
+    if (escolhidos.length === 0) return 'cancelado';
+    if (!baixar) {
+        const arquivos = escolhidos.map(p => new File([p.blob], p.arquivo, { type: 'image/png' }));
+        if (navigator.canShare && navigator.canShare({ files: arquivos })) {
+            try {
+                await navigator.share({ files: arquivos });
+                return 'compartilhado';
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') return 'cancelado';
+            }
+        }
+    }
+    for (const p of escolhidos) {
         const a = document.createElement('a');
         a.href = p.url;
         a.download = p.arquivo;
@@ -1424,4 +1453,377 @@ function faixaDoCapitao(c, x, y) {
     c.fillRect(-w / 2 + 3, h / 2 - 7, w - 6, 3);
     escrever(c, texto, 0, 8, { fonte: '800 22px "Barlow"', cor: cor('--rv-fundo'), max: w, alinhar: 'center' });
     c.restore();
+}
+
+
+// =====================================================================
+// A RETROSPECTIVA DA TEMPORADA (tipo "retro", Models/Retrospectiva.cs, 12/12/2026)
+// Os blocos empilhados de cima para baixo: o número grande, os quadradinhos, as barras Vermelho x Amarelo,
+// o placar da maior goleada, o craque (foto grande) e as linhas com a foto do atleta. Se não couber tudo,
+// as linhas e os quadradinhos encolhem.
+// =====================================================================
+
+// As cores dos cartões da votação (as mesmas de css/components/medalhas.css, .cv-*)
+const CORES_VOTO = {
+    craque: ['#FFE7A0', '#E8C26A', '#9C7426'], garcom: ['#A8FFE0', '#1FE3A0', '#0A7A55'],
+    bola_murcha: ['#FFC79A', '#F08A3C', '#8E3F0F'], fominha: ['#EEFFA0', '#B5E61D', '#5E7A0A'],
+    reclamao: ['#FF9A9E', '#D93A40', '#6E1418'], mascarado: ['#D9BDFF', '#A46BF0', '#4E2390'],
+    cone: ['#FFC2E0', '#F06BAE', '#8A2257'], pipoqueiro: ['#A0F4FF', '#22C7E0', '#0B6878'],
+};
+
+const RETRO_ESPACO = 22;
+
+async function corpoRetro(c, k) {
+    const blocos = k.blocos || [];
+    let fim = FIM_CORPO;
+    if (k.observacao) {
+        escrever(c, k.observacao, L / 2, FIM_CORPO + 6, { fonte: '500 26px "Barlow"', cor: cor('--rv-texto-suave'), max: L - 2 * M, alinhar: 'center' });
+        fim -= 40;
+    }
+
+    // As alturas: primeiro a natural; se passar, encolhe as linhas (até 92) e os quadradinhos (até 112)
+    const disponivel = fim - TOPO_CORPO - RETRO_ESPACO * Math.max(0, blocos.length - 1);
+    let linhaH = 128, gradeH = 150;
+    const total = () => blocos.reduce((s, b) => s + alturaDoBloco(b, linhaH, gradeH), 0);
+    while (total() > disponivel && (linhaH > 92 || gradeH > 112)) {
+        if (linhaH > 92) linhaH -= 2;
+        if (gradeH > 112 && linhaH <= 110) gradeH -= 2;
+    }
+    // Sobrou lugar: as linhas e os quadradinhos crescem um pouco, e o resto vira espaço entre os blocos
+    while (total() < disponivel - 4 && (linhaH < 146 || gradeH < 186)) {
+        const antes = total();
+        if (linhaH < 146) linhaH += 2;
+        if (gradeH < 186) gradeH += 2;
+        if (total() > disponivel) { if (linhaH > 128) linhaH -= 2; if (gradeH > 150) gradeH -= 2; break; }
+        if (total() === antes) break;
+    }
+    const folga = blocos.length > 1 ? Math.min(60, Math.max(0, (disponivel - total()) / (blocos.length - 1))) : 0;
+
+    let y = TOPO_CORPO;
+    for (const b of blocos) {
+        const h = alturaDoBloco(b, linhaH, gradeH);
+        if (b.tipo === 'numero') retroNumero(c, b, y, h);
+        else if (b.tipo === 'grade') retroGrade(c, b.itens || [], b.colunas || 2, M, y, L - 2 * M, gradeH);
+        else if (b.tipo === 'barra') retroBarra(c, b, y);
+        else if (b.tipo === 'placar') await retroPlacar(c, b, y, h);
+        else if (b.tipo === 'craque') await retroCraque(c, b, y, gradeH);
+        else if (b.tipo === 'linhas') await retroLinhas(c, b.linhas || [], y, linhaH);
+        else if (b.tipo === 'duelo') await retroDuelo(c, b, y, h);
+        else if (b.tipo === 'calendario') await retroCalendario(c, b.meses || [], b.colunas || 3, y, gradeH);
+        y += h + RETRO_ESPACO + folga;
+    }
+}
+
+const RETRO_LINHA_ESPACO = 14;
+
+function alturaDoBloco(b, linhaH, gradeH) {
+    const linhasDaGrade = n => Math.ceil(n / (b.colunas || 2));
+    switch (b.tipo) {
+        case 'numero': return 200;
+        case 'grade': { const n = linhasDaGrade((b.itens || []).length); return n * gradeH + (n - 1) * 14; }
+        case 'barra': return 112;
+        case 'placar': return 230;
+        case 'craque': { const n = linhasDaGrade((b.itens || []).length); return 320 + 24 + n * gradeH + (n - 1) * 14; }
+        case 'linhas': { const n = (b.linhas || []).length; return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
+        case 'duelo': return 170;
+        case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
+        default: return 0;
+    }
+}
+
+function espacar(c, px) { if ('letterSpacing' in c) c.letterSpacing = `${px}px`; }
+
+// O número grande (os gols do ano) com o rótulo ao lado
+function retroNumero(c, b, y, h) {
+    c.font = '700 230px "Barlow Condensed"';
+    const w = c.measureText(b.valor).width;
+    escrever(c, b.valor, M - 6, y + h - 12, { fonte: '700 230px "Barlow Condensed"', cor: cor('--rv-destaque'), max: L - 2 * M - 260 });
+    const x = M + Math.min(w, L - 2 * M - 260) + 26;
+    escrever(c, (b.rotulo || '').toUpperCase(), x, y + h - 84, { fonte: '700 64px "Barlow Condensed"', cor: cor('--rv-texto'), max: L - M - x });
+    if (b.detalhe) escrever(c, b.detalhe.toUpperCase(), x, y + h - 30, { fonte: '600 40px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: L - M - x });
+}
+
+// Os quadradinhos: o número em cima, o rótulo embaixo
+function retroGrade(c, itens, colunas, x0, y0, largura, h) {
+    const espaco = 14;
+    const w = (largura - espaco * (colunas - 1)) / colunas;
+    itens.forEach((it, i) => {
+        const x = x0 + (i % colunas) * (w + espaco), y = y0 + Math.floor(i / colunas) * (h + espaco);
+        painel(c, x, y, w, h, 22);
+        escrever(c, it.valor, x + 26, y + h * 0.56, { fonte: `700 ${Math.round(h * 0.52)}px "Barlow Condensed"`, cor: it.cor || cor('--rv-texto'), max: w - 44 });
+        espacar(c, 1.5);
+        escrever(c, (it.rotulo || '').toUpperCase(), x + 26, y + h - 24, { fonte: '600 24px "Barlow"', cor: cor('--rv-texto-suave'), max: w - 44 });
+        espacar(c, 0);
+    });
+}
+
+// A barra Vermelho x (empate) x Amarelo
+function retroBarra(c, b, y) {
+    espacar(c, 2);
+    escrever(c, (b.rotulo || '').toUpperCase(), M, y + 30, { fonte: '700 28px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: L - 2 * M });
+    espacar(c, 0);
+    const partes = (b.partes || []).filter(p => p.valor > 0);
+    const soma = partes.reduce((s, p) => s + p.valor, 0);
+    const by = y + 48, bh = 64, largura = L - 2 * M;
+    if (!soma) return;
+    // Cada pedaço tem um mínimo, para o número caber
+    const minimo = 90;
+    let ws = partes.map(p => Math.max(minimo, largura * p.valor / soma));
+    const sobra = ws.reduce((s, w) => s + w, 0) - largura;
+    if (sobra > 0) {
+        const grandes = ws.map(w => Math.max(0, w - minimo)), somaG = grandes.reduce((s, g) => s + g, 0) || 1;
+        ws = ws.map((w, i) => w - sobra * grandes[i] / somaG);
+    }
+    c.save();
+    c.beginPath();
+    c.roundRect(M, by, largura, bh, 16);
+    c.clip();
+    let x = M;
+    partes.forEach((p, i) => {
+        c.fillStyle = p.cor;
+        c.fillRect(x, by, ws[i] + 1, bh);
+        escrever(c, String(p.valor), x + ws[i] / 2, by + bh / 2 + 15, { fonte: '700 44px "Barlow Condensed"', cor: p.corTexto || '#FFFFFF', max: ws[i] - 10, alinhar: 'center' });
+        x += ws[i];
+    });
+    c.restore();
+}
+
+// A maior goleada: os escudos e o placar
+async function retroPlacar(c, b, y, h) {
+    painel(c, M, y, L - 2 * M, h, 26);
+    espacar(c, 2);
+    escrever(c, (b.rotulo || '').toUpperCase(), L / 2, y + 52, { fonte: '600 28px "Barlow"', cor: cor('--rv-texto-suave'), max: L - 2 * M - 40, alinhar: 'center' });
+    espacar(c, 0);
+    const meio = y + 52 + (h - 52) / 2;
+    const texto = `${b.golsA}  x  ${b.golsB}`;
+    c.font = '700 140px "Barlow Condensed"';
+    const w = c.measureText(texto).width;
+    escrever(c, texto, L / 2, meio + 50, { fonte: '700 140px "Barlow Condensed"', cor: cor('--rv-texto'), max: 460, alinhar: 'center' });
+    const lado = 116;
+    const [ev, ea] = await Promise.all([imagem('img/time-vermelho.png'), imagem('img/time-amarelo.png')]);
+    const meia = Math.min(w, 460) / 2;
+    if (ev) c.drawImage(ev, L / 2 - meia - 40 - lado, meio - lado / 2, lado, lado);
+    if (ea) c.drawImage(ea, L / 2 + meia + 40, meio - lado / 2, lado, lado);
+}
+
+// O craque: a foto grande à esquerda, o nome e a posição/nota à direita, e os números embaixo
+async function retroCraque(c, b, y, gradeH) {
+    const r = 150, cx = M + r + 10, cy = y + 160;
+    const brilho = c.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.5);
+    brilho.addColorStop(0, hexComAlfa(cor('--rv-destaque'), 0.35));
+    brilho.addColorStop(1, hexComAlfa(cor('--rv-destaque'), 0));
+    c.fillStyle = brilho;
+    c.fillRect(cx - r * 1.6, cy - r * 1.6, r * 3.2, r * 3.2);
+    if (b.foto) await foto(c, b.foto, cx, cy, r);
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.lineWidth = 8;
+    c.strokeStyle = cor('--rv-atencao');
+    c.stroke();
+
+    const tx = cx + r + 44, max = L - M - tx;
+    escrever(c, (b.valor || '').toUpperCase(), tx, cy + 10, { fonte: '700 84px "Barlow Condensed"', cor: cor('--rv-texto'), max });
+    if (b.rotulo) {
+        espacar(c, 2);
+        escrever(c, b.rotulo.toUpperCase(), tx, cy + 62, { fonte: '700 34px "Barlow Condensed"', cor: cor('--rv-destaque'), max });
+        espacar(c, 0);
+    }
+    retroGrade(c, b.itens || [], b.colunas || 3, M, y + 320 + 24, L - 2 * M, gradeH);
+}
+
+// As linhas: foto(s) com o ícone no canto, a categoria, o nome e o número à direita
+async function retroLinhas(c, linhas, y0, h) {
+    for (const [i, l] of linhas.entries())
+        await retroLinha(c, l, M, y0 + i * (h + RETRO_LINHA_ESPACO), L - 2 * M, h);
+}
+
+async function retroLinha(c, l, x, y, w, h) {
+    painel(c, x, y, w, h, 24);
+    const ruim = !!l.ruim;
+    const corCat = ruim ? '#FF7B7F' : cor('--rv-destaque');
+    const r = Math.round(h * 0.36), cy = y + h / 2;
+    let px = x + 18;
+
+    if (l.posicao) {
+        escrever(c, l.posicao, px + 16, cy + 22, { fonte: '700 60px "Barlow Condensed"', cor: l.corPosicao || cor('--rv-texto'), max: 40, alinhar: 'center' });
+        px += 44;
+    }
+
+    const fotos = l.fotos || [];
+    let fimFotos;
+    if (fotos.length === 0) {
+        // Sem atleta: o ícone no lugar da foto
+        const lado = r * 2;
+        retangulo(c, px, cy - r, lado, lado, 18, hexComAlfa(cor('--rv-destaque'), 0.12), null);
+        await retroIcone(c, l, px + r, cy, r * 0.82);
+        fimFotos = px + lado;
+    } else {
+        const centros = [];
+        if (fotos.length === 1) centros.push(px + r);
+        else if (l.contra) centros.push(px + r, px + r * 3 + 40);
+        else centros.push(px + r, px + r * 2.45);
+        for (const [j, v] of fotos.entries()) {
+            const cx = centros[j];
+            bolinha(c, cx, cy, r + 5, cor('--rv-fundo'));
+            await foto(c, v, cx, cy, r);
+            c.beginPath();
+            c.arc(cx, cy, r, 0, Math.PI * 2);
+            c.lineWidth = 4;
+            c.strokeStyle = ruim ? cor('--rv-negativo') : cor('--rv-destaque');
+            c.stroke();
+        }
+        if (l.contra && fotos.length > 1)
+            escrever(c, 'x', px + r * 2 + 20, cy + 12, { fonte: '700 36px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 40, alinhar: 'center' });
+        // O ícone no canto da última foto
+        const ultimo = centros[fotos.length - 1];
+        if (l.lance || l.medalha || l.voto) {
+            const br = Math.round(r * 0.42), bx = ultimo + r * 0.74, by = cy + r * 0.7;
+            bolinha(c, bx, by, br + 3, cor('--rv-fundo'));
+            bolinha(c, bx, by, br, '#0E1A15');
+            await retroIcone(c, l, bx, by, br * 0.78);
+        }
+        fimFotos = ultimo + r;
+    }
+
+    // O número à direita
+    const vx = x + w - 26;
+    c.font = `700 ${Math.round(h * 0.5)}px "Barlow Condensed"`;
+    const larguraValor = Math.max(c.measureText(l.valor || '').width, 80);
+    escrever(c, l.valor || '', vx, cy + (l.unidade ? h * 0.1 : h * 0.18), { fonte: `700 ${Math.round(h * 0.5)}px "Barlow Condensed"`, cor: cor('--rv-texto'), max: 240, alinhar: 'right' });
+    if (l.unidade) escrever(c, l.unidade, vx, cy + h * 0.33, { fonte: '500 22px "Barlow"', cor: cor('--rv-texto-suave'), max: 250, alinhar: 'right' });
+
+    // A categoria e o nome
+    const tx = fimFotos + 26, max = vx - Math.min(larguraValor, 240) - 24 - tx;
+    const temSeq = !!l.sequencia;
+    const topo = temSeq ? cy - h * 0.2 : cy - h * 0.1;
+    espacar(c, 2);
+    escrever(c, (l.categoria || '').toUpperCase(), tx, topo, { fonte: `700 ${Math.round(Math.min(28, h * 0.22))}px "Barlow Condensed"`, cor: corCat, max });
+    espacar(c, 0);
+    escrever(c, l.nome || '', tx, topo + h * 0.3, { fonte: `600 ${Math.round(Math.min(40, h * 0.31))}px "Barlow"`, cor: cor('--rv-texto'), max });
+    if (temSeq) {
+        const q = Math.round(Math.min(18, h * 0.14)), gap = 4;
+        [...l.sequencia].forEach((s, j) => {
+            const corQ = s === 'V' ? cor('--rv-destaque') : s === 'D' ? cor('--rv-negativo') : '#5B6B64';
+            retangulo(c, tx + j * (q + gap), topo + h * 0.3 + 14, q, q, 4, corQ, null);
+        });
+    }
+}
+
+// O ícone de uma linha: o desenho do lance, a medalha (pintada de verde) ou o cartão da votação
+async function retroIcone(c, l, cx, cy, raio) {
+    const lado = raio * 2;
+    if (l.voto) {
+        const [claro, meio, escuro] = CORES_VOTO[l.voto] || ['#FFE7A0', '#E8C26A', '#9C7426'];
+        const w = lado * 0.72, h = w * 124 / 92;
+        c.save();
+        c.translate(cx, cy);
+        c.rotate(-8 * Math.PI / 180);
+        const g = c.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+        g.addColorStop(0, claro); g.addColorStop(0.5, meio); g.addColorStop(1, escuro);
+        retangulo(c, -w / 2, -h / 2, w, h, w * 0.14, g, null);
+        const desenho = await imagem(`img/votacao/${l.voto}.webp`);
+        if (desenho) c.drawImage(desenho, -w * 0.4, -w * 0.4, w * 0.8, w * 0.8);
+        c.restore();
+    } else if (l.medalha) {
+        const desenho = await imagem(`img/medalhas/${l.medalha}.webp`);
+        if (desenho) pintado(c, desenho, Math.round(cx - raio), Math.round(cy - raio), Math.round(lado), cor('--rv-destaque'));
+    } else if (l.lance) {
+        const desenho = await imagem(`img/lances/${l.lance}.webp`);
+        if (desenho) c.drawImage(desenho, cx - raio, cy - raio, lado, lado);
+    }
+}
+
+// O placar do ano entre os times: escudo e vitórias do Vermelho, os empates no meio, vitórias e escudo do Amarelo
+async function retroDuelo(c, b, y, h) {
+    painel(c, M, y, L - 2 * M, h, 26);
+    const [ev, ea] = await Promise.all([imagem('img/time-vermelho.png'), imagem('img/time-amarelo.png')]);
+    const lado = h - 50, meio = y + h / 2;
+    if (ev) c.drawImage(ev, M + 28, meio - lado / 2, lado, lado);
+    if (ea) c.drawImage(ea, L - M - 28 - lado, meio - lado / 2, lado, lado);
+    const numero = (texto, x, alinhar, corDoNumero) => {
+        escrever(c, String(texto), x, meio + 30, { fonte: '700 120px "Barlow Condensed"', cor: corDoNumero, max: 200, alinhar });
+        espacar(c, 2);
+        escrever(c, 'VITÓRIAS', x, meio + 62, { fonte: '600 22px "Barlow"', cor: cor('--rv-texto-suave'), max: 200, alinhar });
+        espacar(c, 0);
+    };
+    numero(b.golsA, M + 28 + lado + 22, 'left', cor('--rv-texto'));
+    numero(b.golsB, L - M - 28 - lado - 22, 'right', cor('--rv-atencao'));
+    escrever(c, b.valor || '0', L / 2, meio + 14, { fonte: '700 64px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 160, alinhar: 'center' });
+    espacar(c, 2);
+    escrever(c, (b.rotulo || '').toUpperCase(), L / 2, meio + 50, { fonte: '600 22px "Barlow"', cor: cor('--rv-texto-suave'), max: 200, alinhar: 'center' });
+    espacar(c, 0);
+}
+
+// O calendário: um quadro por mês (ou ano) na cor de quem ganhou, com o escudo, as vitórias V - E - A,
+// a barrinha da proporção e os gols de cada time
+async function retroCalendario(c, meses, colunas, y0, h) {
+    const espaco = 14, largura = L - 2 * M;
+    const w = (largura - espaco * (colunas - 1)) / colunas;
+    const [ev, ea] = await Promise.all([imagem('img/time-vermelho.png'), imagem('img/time-amarelo.png')]);
+    const CORES = { V: cor('--rv-negativo'), A: cor('--rv-atencao'), E: '#5B6B64' };
+    const fonte = Math.round(Math.min(h * 0.3, w * 0.16));
+    const pad = Math.round(Math.min(w, h) * 0.1), nomeF = Math.round(h * 0.2);
+    const nomeY = y0 => y0 + 8 + pad + nomeF * 0.8;
+    for (const [i, m] of meses.entries()) {
+        const x = M + (i % colunas) * (w + espaco), y = y0 + Math.floor(i / colunas) * (h + espaco);
+        const vazio = !m.vencedor;
+        c.save();
+        if (vazio) c.globalAlpha = 0.45;
+        painel(c, x, y, w, h, 20);
+        if (!vazio) {
+            const corDoMes = CORES[m.vencedor];
+            c.save();
+            c.beginPath();
+            c.roundRect(x, y, w, h, 20);
+            c.clip();
+            if (m.vencedor !== 'E') {
+                const tinta = c.createLinearGradient(0, y, 0, y + h * 0.8);
+                tinta.addColorStop(0, hexComAlfa(corDoMes, 0.26));
+                tinta.addColorStop(1, hexComAlfa(corDoMes, 0));
+                c.fillStyle = tinta;
+                c.fillRect(x, y, w, h);
+            }
+            c.fillStyle = corDoMes;
+            c.fillRect(x, y, w, 8);
+            c.restore();
+        }
+        espacar(c, 1);
+        escrever(c, (m.nome || '').toUpperCase(), x + pad, nomeY(y), { fonte: `700 ${nomeF}px "Barlow Condensed"`, cor: cor('--rv-texto'), max: w * 0.6 });
+        espacar(c, 0);
+        if (vazio) {
+            escrever(c, 'sem jogos', x + pad, y + h - pad * 0.8, { fonte: `500 ${Math.round(h * 0.13)}px "Barlow"`, cor: cor('--rv-texto-suave'), max: w - 2 * pad });
+            c.restore();
+            continue;
+        }
+        // O escudo de quem ganhou (empate: "=")
+        const esc = Math.round(h * 0.24), ex = x + w - pad - esc, ey = y + 8 + pad * 0.6;
+        if (m.vencedor === 'V' && ev) c.drawImage(ev, ex, ey, esc, esc);
+        else if (m.vencedor === 'A' && ea) c.drawImage(ea, ex, ey, esc, esc);
+        else escrever(c, '=', ex + esc / 2, ey + esc * 0.8, { fonte: `700 ${esc}px "Barlow Condensed"`, cor: cor('--rv-texto-suave'), max: esc, alinhar: 'center' });
+
+        // V - E - A, cada número na cor do time
+        let tx = x + pad;
+        const linha = nomeY(y) + fonte + 4;
+        const pedacos = [[m.vermelho, '#FF6B70'], ['-', '#5B6B64'], [m.empates, '#9AA8A2'], ['-', '#5B6B64'], [m.amarelo, cor('--rv-atencao')]];
+        for (const [t, corT] of pedacos) {
+            const sep = t === '-';
+            const f = sep ? `700 ${Math.round(fonte * 0.6)}px "Barlow Condensed"` : `700 ${fonte}px "Barlow Condensed"`;
+            c.font = f;
+            escrever(c, String(t), tx, linha, { fonte: f, cor: corT, max: w });
+            tx += c.measureText(String(t)).width + fonte * 0.16;
+        }
+
+        // A barrinha da proporção
+        const total = m.vermelho + m.empates + m.amarelo || 1;
+        const bw = w - 2 * pad, by = linha + h * 0.07, bh = 8;
+        let bx = x + pad;
+        for (const [n, corB] of [[m.vermelho, CORES.V], [m.empates, CORES.E], [m.amarelo, CORES.A]]) {
+            if (!n) continue;
+            const pw = bw * n / total;
+            retangulo(c, bx, by, Math.max(4, pw - 3), bh, 4, corB, null);
+            bx += pw;
+        }
+        escrever(c, `${m.golsVermelho} x ${m.golsAmarelo} gols`, x + pad, y + h - pad * 0.8, { fonte: `600 ${Math.round(h * 0.12)}px "Barlow"`, cor: cor('--rv-texto-suave'), max: bw });
+        c.restore();
+    }
 }

@@ -21,7 +21,7 @@ public static class NotaDaTemporada
 
     public static readonly IReadOnlyDictionary<string, double> Pesos = new Dictionary<string, double>
     {
-        [LancesSumula.Gol] = 1.0,
+        [LancesSumula.Gol] = 2.0,
         [LancesSumula.Assistencia] = 0.7,
         [LancesSumula.ChuteGol] = 0.15,
         [LancesSumula.PasseCerto] = 0.05,

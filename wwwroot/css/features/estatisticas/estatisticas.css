@@ -779,6 +779,102 @@
     }
 }
 
+/* A retrospectiva (só admin): uma aba a mais, depois de Jogos, em destaque */
+.est-abas.com-retro {
+    grid-template-columns: 1fr 1fr auto auto;
+}
+
+    .est-abas .est-retro {
+        margin: .35rem 0;
+        padding: .4rem .75rem;
+        border: 1px solid var(--acento);
+        border-radius: 999px;
+        background: rgba(25, 201, 138, .12);
+        color: var(--acento);
+        font-size: .72rem;
+    }
+
+        .est-abas .est-retro:hover {
+            background: rgba(25, 201, 138, .22);
+        }
+
+@media (min-width: 900px) {
+    .pagina.est.larga .est-abas.com-retro {
+        max-width: 640px;
+    }
+}
+
+/* A prévia da retrospectiva: arrasta para os lados, toca na imagem para marcar ou tirar */
+.retro-slide {
+    position: relative;
+    flex: 0 0 100%;
+    scroll-snap-align: center;
+}
+
+    .retro-slide .compartilhar-previa {
+        cursor: pointer;
+        transition: opacity .15s, filter .15s;
+    }
+
+    .retro-slide.fora .compartilhar-previa {
+        opacity: .35;
+        filter: grayscale(.8);
+    }
+
+.retro-marca {
+    position: absolute;
+    top: .6rem;
+    right: .6rem;
+    padding: .4rem .8rem;
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-radius: 999px;
+    background: rgba(7, 17, 13, .85);
+    color: var(--texto, #E8EFEB);
+    font-weight: 700;
+    font-size: .85rem;
+    cursor: pointer;
+}
+
+    .retro-marca.on {
+        border-color: var(--acento);
+        background: var(--acento);
+        color: #04140D;
+    }
+
+.retro-nome {
+    position: absolute;
+    left: .6rem;
+    top: .6rem;
+    max-width: calc(100% - 7rem);
+    overflow: hidden;
+    padding: .35rem .7rem;
+    border-radius: 999px;
+    background: rgba(7, 17, 13, .85);
+    font-size: .8rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* as bolinhas: apagadas = fora, verdes = marcadas; a da tela fica comprida */
+.retro-bolinhas > span[data-marcada="sim"] {
+    background: rgba(25, 201, 138, .55);
+}
+
+.retro-bolinhas > span[data-marcada="nao"] {
+    background: transparent;
+    outline: 1px solid rgba(255, 255, 255, .3);
+    outline-offset: -1px;
+}
+
+.retro-bolinhas > span.ligada {
+    background: var(--acento);
+}
+
+.retro-aviso {
+    font-size: .8rem;
+}
+
 .est-entrar {
     display: grid;
     justify-items: center;

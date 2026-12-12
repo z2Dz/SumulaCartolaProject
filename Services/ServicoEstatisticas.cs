@@ -19,6 +19,20 @@ public class ServicoEstatisticas(Supabase.Client supabase)
     private static readonly TimeSpan Validade = TimeSpan.FromMinutes(3);
     private readonly Dictionary<int, (DateTime Em, Task<TelaEstatisticas> Pedido)> guardadas = new();
 
+    /// <summary>
+    /// A parte do Cartola da retrospectiva (função retrospectiva_cartola, migração 0015; só admin).
+    /// null = sem a migração ou sem permissão: a retrospectiva sai sem a imagem do Cartola.
+    /// </summary>
+    public async Task<Newtonsoft.Json.Linq.JObject?> RetrospectivaCartolaAsync(int? ano)
+    {
+        try
+        {
+            var resp = await supabase.Rpc("retrospectiva_cartola", new Dictionary<string, object> { ["p_ano"] = ano! });
+            return Newtonsoft.Json.Linq.JToken.Parse(string.IsNullOrWhiteSpace(resp?.Content) ? "null" : resp!.Content!) as Newtonsoft.Json.Linq.JObject;
+        }
+        catch { return null; }
+    }
+
     /// <summary>Esquece as estatísticas guardadas (o admin, ao finalizar ou reabrir).</summary>
     public void EsquecerGuardadas()
     {

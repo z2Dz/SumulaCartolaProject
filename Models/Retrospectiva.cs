@@ -1,0 +1,680 @@
+using System.Globalization;
+using Newtonsoft.Json.Linq;
+
+namespace SumulaCartolaProject.Models;
+
+// =====================================================================
+// A RETROSPECTIVA DA TEMPORADA (tela Gols, botão só do admin, 12/12/2026)
+// As imagens de story com o resumo do ano: capa, craque, prêmios de ataque e de raça, votação da galera,
+// sequências, duplas e rivalidades, curiosidades, recordes e o Cartola. Quem desenha é o wwwroot/js/cartao.js
+// (tipo "retro", função corpoRetro); aqui só sai o QUE vai em cada imagem, em blocos (BlocoRetro).
+// Os números saem das estatísticas da tela Gols (súmulas do app + de papel), da votação (migração 0014)
+// e do Cartola (retrospectiva_cartola, migração 0015). Toda linha que fala de um atleta leva a foto dele.
+// =====================================================================
+
+/// <summary>
+/// Um bloco de uma imagem da retrospectiva. Um tipo só para o JavaScript (os campos que não servem ficam null):
+/// "numero" (o número grande), "grade" (quadradinhos), "barra" (Vermelho x Amarelo), "linhas" (com foto),
+/// "placar" (a maior goleada) e "craque" (a foto grande).
+/// </summary>
+public sealed record BlocoRetro(
+    string Tipo,
+    string? Valor = null,
+    string? Rotulo = null,
+    string? Detalhe = null,
+    int Colunas = 2,
+    List<ItemRetro>? Itens = null,
+    List<ParteRetro>? Partes = null,
+    List<LinhaRetro>? Linhas = null,
+    VagaNoCartao? Foto = null,
+    int GolsA = 0,
+    int GolsB = 0,
+    List<MesRetro>? Meses = null);
+
+/// <summary>
+/// Um quadro do calendário ("calendario"): o mês (ou o ano, no Geral), as vitórias de cada time, os empates e os gols.
+/// Vencedor: "V" (Vermelho), "A" (Amarelo), "E" (empatado) ou null (sem jogos).
+/// </summary>
+public sealed record MesRetro(string Nome, int Vermelho, int Empates, int Amarelo, int GolsVermelho, int GolsAmarelo, string? Vencedor);
+
+/// <summary>Um quadradinho: "32" / "jogos".</summary>
+public sealed record ItemRetro(string Valor, string Rotulo, string? Cor = null);
+
+/// <summary>Um pedaço da barra: o número e a cor (hex).</summary>
+public sealed record ParteRetro(int Valor, string Cor, string? CorTexto = null);
+
+/// <summary>
+/// Uma linha: a(s) foto(s), a categoria em verde (vermelho se Ruim), o nome e o número à direita.
+/// No canto da foto, o ícone: o desenho do lance (img/lances/<Lance>.webp), a medalha (img/medalhas/<Medalha>.webp)
+/// ou o cartão da votação (Voto = a chave da categoria). Sem atleta (Fotos vazia): só o ícone no lugar da foto.
+/// </summary>
+/// <param name="Contra">Duas fotos com um "x" no meio (rivalidade) em vez de lado a lado (dupla).</param>
+/// <param name="Sequencia">Os quadradinhos dos resultados: "V", "E" e "D" (ex.: "VVEVV").</param>
+/// <param name="Posicao">O número da colocação à esquerda ("1"), na CorPosicao.</param>
+public sealed record LinhaRetro(
+    List<VagaNoCartao> Fotos, string Categoria, string Nome, string Valor, string Unidade,
+    string? Lance = null, string? Medalha = null, string? Voto = null, bool Ruim = false, bool Contra = false,
+    string? Sequencia = null, string? Posicao = null, string? CorPosicao = null);
+
+/// <summary>Uma imagem da retrospectiva, antes de virar cartão.</summary>
+/// <param name="Chave">Para a lista de marcar/desmarcar ("capa", "craque"...).</param>
+/// <param name="Nome">Na lista do admin.</param>
+/// <param name="Chamada">A linha verde embaixo do título ("Prêmios · ataque").</param>
+/// <param name="Titulo">O título grande.</param>
+/// <param name="Observacao">Uma linha pequena no fim ("* só súmulas lance a lance").</param>
+public sealed record ImagemRetro(string Chave, string Nome, string Chamada, string Titulo, List<BlocoRetro> Blocos, string? Observacao = null);
+
+public static class CalculoDaRetrospectiva
+{
+    private static readonly CultureInfo Br = new("pt-BR");
+    private const string Vermelho = "#E5484D", Amarelo = "#F5C518", Empate = "#3A4A43", TextoAmarelo = "#2A2205";
+    private const string LanceALance = "* só súmulas lance a lance";
+
+    /// <summary>
+    /// Monta as imagens do período. tela = o período (ano ou geral); todas = todas as temporadas (para as estreias);
+    /// premios = as vitórias na votação; medalhas = as conquistas de um atleta; cartola = a resposta da
+    /// retrospectiva_cartola (null = sem a migração 0015). Imagem sem nada para mostrar fica de fora.
+    /// </summary>
+    public static List<ImagemRetro> Montar(TelaEstatisticas tela, int? ano, TelaEstatisticas? todas,
+        IReadOnlyList<PremioDaVotacao> premios, Func<Guid, List<Conquista>>? medalhas, JObject? cartola)
+    {
+        var d = new Dados(tela, ano, todas);
+        var imagens = new List<ImagemRetro?>
+        {
+            Capa(d), Calendario(d), Craque(d, premios, medalhas), Ataque(d), Raca(d), Votacao(d, premios), Sequencias(d),
+            Duplas(d), Curiosidades(d), Recordes(d), Cartola(d, cartola),
+        };
+        return imagens.Where(i => i is not null && i.Blocos.Count > 0).Select(i => i!).ToList();
+    }
+
+    // ---------------------------------------------------------------
+    // Os dados de base: os jogos em ordem e o resultado de cada um para cada atleta
+    // ---------------------------------------------------------------
+    private sealed class Dados
+    {
+        public readonly TelaEstatisticas Tela;
+        public readonly int? Ano;
+        public readonly List<JogoEstatistica> Jogos;
+        public readonly Dictionary<Guid, AtletaEstatistica> Atletas;
+        /// <summary>Os jogos de cada atleta, em ordem: o jogo e a linha dele.</summary>
+        public readonly Dictionary<Guid, List<(JogoEstatistica Jogo, QuemJogou Q)>> DoAtleta = new();
+        public readonly int MinJogos;
+        public readonly HashSet<Guid> Estreantes = new();
+
+        public Dados(TelaEstatisticas tela, int? ano, TelaEstatisticas? todas)
+        {
+            Tela = tela;
+            Ano = ano;
+            Jogos = tela.Jogos.Where(j => j.QuemJogou.Count > 0 || j.PlacarVermelho + j.PlacarAmarelo > 0)
+                .OrderBy(j => j.DataHora ?? DateTimeOffset.MinValue).ThenBy(j => j.Id).ToList();
+            Atletas = tela.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First());
+            foreach (var j in Jogos)
+                foreach (var q in j.QuemJogou)
+                {
+                    if (!DoAtleta.TryGetValue(q.AtletaId, out var l)) DoAtleta[q.AtletaId] = l = new();
+                    l.Add((j, q));
+                }
+            // Para média e aproveitamento: um mínimo de jogos (5, ou um quarto dos jogos do período)
+            MinJogos = Math.Max(5, (int)Math.Round(Jogos.Count * 0.25));
+
+            // Estreia: o primeiro jogo da vida (todas as temporadas) é deste ano
+            if (ano is { } a && todas is not null)
+            {
+                var primeiro = new Dictionary<Guid, DateTimeOffset>();
+                foreach (var j in todas.Jogos.Where(j => j.DataHora is not null))
+                    foreach (var q in j.QuemJogou)
+                        if (!primeiro.TryGetValue(q.AtletaId, out var p) || j.DataHora < p) primeiro[q.AtletaId] = j.DataHora!.Value;
+                foreach (var (id, p) in primeiro)
+                    if (p.ToLocalTime().Year == a && DoAtleta.ContainsKey(id)) Estreantes.Add(id);
+            }
+        }
+
+        public string Nome(Guid id, string? reserva = null) => Atletas.TryGetValue(id, out var a) ? a.Nome : reserva ?? "?";
+
+        public VagaNoCartao Foto(Guid id, string? nome = null)
+        {
+            Atletas.TryGetValue(id, out var a);
+            var n = a?.Nome ?? nome ?? "?";
+            return CartaoCompartilhado.Vaga(n, a?.FotoUrl, PosicoesAtleta.Sigla(a?.Posicoes.FirstOrDefault()), null, null, null, false);
+        }
+
+        public List<VagaNoCartao> Fotos(params Guid[] ids) => ids.Select(i => Foto(i)).ToList();
+
+        public IEnumerable<AtletaEstatistica> Jogaram => Atletas.Values.Where(a => a.Jogos > 0);
+    }
+
+    /// <summary>"V", "E" ou "D" do jogo para quem jogou nesse lado.</summary>
+    private static char Resultado(JogoEstatistica j, string lado)
+    {
+        var (meu, outro) = lado == TimePelada.Amarelo ? (j.PlacarAmarelo, j.PlacarVermelho) : (j.PlacarVermelho, j.PlacarAmarelo);
+        return meu > outro ? 'V' : meu < outro ? 'D' : 'E';
+    }
+
+    private static string Data(DateTimeOffset? d) => d is { } x ? x.ToLocalTime().ToString("dd/MM", Br) : "";
+    private static string N(double v, string formato = "0.#") => v.ToString(formato, Br);
+    private static string Primeiro(string nome) => CartaoCompartilhado.PrimeiroNome(nome);
+
+    /// <summary>O maior valor (empate: mais jogos, depois o nome). Zero ou menos = ninguém.</summary>
+    private static (AtletaEstatistica A, double V)? Melhor(IEnumerable<AtletaEstatistica> atletas, Func<AtletaEstatistica, double> valor,
+        bool menor = false)
+    {
+        var lista = atletas.Select(a => (A: a, V: valor(a))).Where(x => menor || x.V > 0).ToList();
+        if (lista.Count == 0) return null;
+        var ordem = menor ? lista.OrderBy(x => x.V) : lista.OrderByDescending(x => x.V);
+        var m = ordem.ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome).First();
+        return m;
+    }
+
+    private static LinhaRetro? Linha(Dados d, (AtletaEstatistica A, double V)? m, string categoria, Func<double, string> valor, string unidade,
+        string? lance = null, string? medalha = null, bool ruim = false, string? nome = null, string? sequencia = null) =>
+        m is { } x
+            ? new LinhaRetro(d.Fotos(x.A.AtletaId), categoria, nome ?? x.A.Nome, valor(x.V), unidade, lance, medalha, null, ruim, false, sequencia)
+            : null;
+
+    private static BlocoRetro? Linhas(params LinhaRetro?[] linhas)
+    {
+        var l = linhas.Where(x => x is not null).Select(x => x!).ToList();
+        return l.Count == 0 ? null : new BlocoRetro("linhas", Linhas: l);
+    }
+
+    private static List<BlocoRetro> Blocos(params BlocoRetro?[] blocos) => blocos.Where(b => b is not null).Select(b => b!).ToList();
+
+    private static string Periodo(Dados d) => d.Ano is { } a ? a.ToString() : "de todos os tempos";
+
+    // ---------------------------------------------------------------
+    // 1. Capa
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Capa(Dados d)
+    {
+        if (d.Jogos.Count == 0) return null;
+        var gols = d.Jogos.Sum(j => j.PlacarVermelho + j.PlacarAmarelo);
+        var comLista = d.Jogos.Where(j => j.QuemJogou.Count > 0).ToList();
+        var presentes = comLista.Count == 0 ? 0 : comLista.Average(j => j.QuemJogou.Count);
+        var assist = d.Jogos.Sum(j => j.QuemJogou.Sum(q => q.Assistencias));
+        var cartoes = d.Jogos.Sum(j => j.QuemJogou.Sum(q => q.Amarelos + q.Azuis + q.Vermelhos));
+        int vv = d.Jogos.Count(j => j.PlacarVermelho > j.PlacarAmarelo), va = d.Jogos.Count(j => j.PlacarAmarelo > j.PlacarVermelho);
+        var em = d.Jogos.Count - vv - va;
+        int gv = d.Jogos.Sum(j => j.PlacarVermelho), ga = d.Jogos.Sum(j => j.PlacarAmarelo);
+
+        var itens = new List<ItemRetro>
+        {
+            new(d.Jogos.Count.ToString(), "jogos"),
+            new(d.DoAtleta.Count.ToString(), "atletas"),
+            new(N(presentes, "0.#"), "média de presentes"),
+            new(assist.ToString(), "assistências"),
+            new(cartoes.ToString(), "cartões"),
+        };
+        if (d.Ano is not null) itens.Add(new(d.Estreantes.Count.ToString(), "estreias"));
+        else itens.Add(new(N(d.Jogos.Count == 0 ? 0 : (double)assist / d.Jogos.Count, "0.#"), "assist. por jogo"));
+
+        return new ImagemRetro("capa", "Capa", "Retrospectiva", d.Ano is { } a ? $"Temporada {a}" : "Todas as temporadas", Blocos(
+            new BlocoRetro("numero", gols.ToString(), "gols", $"{N(d.Jogos.Count == 0 ? 0 : (double)gols / d.Jogos.Count, "0.0")} por jogo"),
+            new BlocoRetro("grade", Colunas: 3, Itens: itens),
+            new BlocoRetro("barra", Rotulo: "Vitórias · Vermelho x Amarelo",
+                Partes: [new(vv, Vermelho), new(em, Empate), new(va, Amarelo, TextoAmarelo)]),
+            new BlocoRetro("barra", Rotulo: "Gols · Vermelho x Amarelo",
+                Partes: [new(gv, Vermelho), new(ga, Amarelo, TextoAmarelo)])));
+    }
+
+    // ---------------------------------------------------------------
+    // 2. O ano mês a mês (Geral: ano a ano): quem ganhou cada mês, Vermelho x Amarelo
+    // Ganha o mês quem tem mais vitórias nele; vitórias iguais = mês empatado.
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Calendario(Dados d)
+    {
+        var comData = d.Jogos.Where(j => j.DataHora is not null).ToList();
+        if (comData.Count == 0) return null;
+
+        MesRetro Quadro(string nome, List<JogoEstatistica> jogos)
+        {
+            int v = jogos.Count(j => j.PlacarVermelho > j.PlacarAmarelo), a = jogos.Count(j => j.PlacarAmarelo > j.PlacarVermelho);
+            var vencedor = jogos.Count == 0 ? null : v > a ? "V" : a > v ? "A" : "E";
+            return new MesRetro(nome, v, jogos.Count - v - a, a, jogos.Sum(j => j.PlacarVermelho), jogos.Sum(j => j.PlacarAmarelo), vencedor);
+        }
+
+        List<MesRetro> quadros;
+        string unidade, unidades;
+        if (d.Ano is not null)
+        {
+            unidade = "mês"; unidades = "meses";
+            quadros = Enumerable.Range(1, 12).Select(m =>
+            {
+                var nome = Br.DateTimeFormat.GetAbbreviatedMonthName(m).TrimEnd('.');
+                return Quadro(char.ToUpper(nome[0]) + nome[1..], comData.Where(j => j.DataHora!.Value.ToLocalTime().Month == m).ToList());
+            }).ToList();
+        }
+        else
+        {
+            unidade = "ano"; unidades = "anos";
+            quadros = comData.GroupBy(j => j.DataHora!.Value.ToLocalTime().Year).OrderBy(g => g.Key)
+                .Select(g => Quadro(g.Key.ToString(), g.ToList())).ToList();
+        }
+
+        int vv = d.Jogos.Count(j => j.PlacarVermelho > j.PlacarAmarelo), va = d.Jogos.Count(j => j.PlacarAmarelo > j.PlacarVermelho);
+        int mv = quadros.Count(q => q.Vencedor == "V"), ma = quadros.Count(q => q.Vencedor == "A"), me = quadros.Count(q => q.Vencedor == "E");
+
+        // O melhor mês de cada time: mais vitórias (empate: o saldo de vitórias sobre o outro)
+        ItemRetro Melhor(string lado, string nome, string corTexto)
+        {
+            var m = quadros.Where(q => q.Vencedor is not null)
+                .Select(q => (Q: q, V: lado == "V" ? q.Vermelho : q.Amarelo, O: lado == "V" ? q.Amarelo : q.Vermelho))
+                .Where(x => x.V > 0).OrderByDescending(x => x.V).ThenByDescending(x => x.V - x.O).FirstOrDefault();
+            return m.Q is null
+                ? new ItemRetro("—", $"melhor do {nome}")
+                : new ItemRetro(m.Q.Nome, $"melhor do {nome} · {m.V}V", corTexto);
+        }
+
+        return new ImagemRetro("calendario", d.Ano is null ? "Ano a ano" : "O ano mês a mês", "Vermelho x Amarelo",
+            d.Ano is null ? "Ano a ano" : "O ano mês a mês", Blocos(
+                new BlocoRetro("duelo", Valor: (d.Jogos.Count - vv - va).ToString(), Rotulo: "empates", GolsA: vv, GolsB: va),
+                new BlocoRetro("calendario", Colunas: quadros.Count > 12 ? 4 : 3, Meses: quadros),
+                new BlocoRetro("grade", Colunas: 3, Itens:
+                [
+                    new($"{mv} × {ma}", $"{unidades} ganhos{(me > 0 ? $" · {me} {(me == 1 ? "empatado" : "empatados")}" : "")}"),
+                    Melhor("V", "Vermelho", "#FF6B70"),
+                    Melhor("A", "Amarelo", Amarelo),
+                ])),
+            "Ganha o " + unidade + " quem tem mais vitórias nele");
+    }
+
+    // ---------------------------------------------------------------
+    // 3. O craque da temporada: a melhor nota (com o mínimo de jogos)
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Craque(Dados d, IReadOnlyList<PremioDaVotacao> premios, Func<Guid, List<Conquista>>? medalhas)
+    {
+        var candidatos = d.Jogaram.Where(a => a.Jogos >= d.MinJogos).ToList();
+        if (candidatos.Count == 0) candidatos = d.Jogaram.ToList();
+        // Como no futebol: o craque do ano é quem fez mais gols. Empate: a melhor nota, depois quem jogou menos.
+        var c = candidatos.Select(a => (A: a, Nota: NotaDaTemporada.Do(d.Tela, a) ?? 0))
+            .OrderByDescending(x => x.A.Lance(LancesSumula.Gol)).ThenByDescending(x => x.Nota)
+            .ThenBy(x => x.A.Jogos).ThenBy(x => x.A.Nome).FirstOrDefault();
+        if (c.A is null) return null;
+        var a = c.A;
+        var gols = a.Lance(LancesSumula.Gol);
+        var seq = MaiorSequencia(d, a.AtletaId, x => x.Q.Gols > 0);
+
+        var sub = string.Join(" · ", new[]
+        {
+            NomeDaPosicao(PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault())),
+            c.Nota > 0 ? $"Nota {N(c.Nota, "0.0")}" : null,
+        }.Where(s => !string.IsNullOrEmpty(s)));
+
+        var linhas = new List<LinhaRetro?>();
+        if (medalhas is not null)
+        {
+            var doAno = medalhas(a.AtletaId).Where(m => m.ConquistadaEm is { } dia && (d.Ano is null || dia.Year == d.Ano)).ToList();
+            if (doAno.Count > 0)
+                linhas.Add(new LinhaRetro(d.Fotos(a.AtletaId), $"{doAno.Count} {(doAno.Count == 1 ? "medalha" : "medalhas")} no ano",
+                    string.Join(" · ", doAno.Take(3).Select(m => m.Nome)), "", "", Medalha: doAno[0].Icone));
+        }
+        var craqueDaGalera = premios.Count(p => p.AtletaId == a.AtletaId && p.Categoria == "craque" && NoPeriodo(d, p.DataHora));
+        if (craqueDaGalera > 0)
+            linhas.Add(new LinhaRetro(d.Fotos(a.AtletaId), "Craque da galera", "Eleito pela galera", $"{craqueDaGalera}×", "na votação", Voto: "craque"));
+
+        return new ImagemRetro("craque", "O craque da temporada", "O craque da temporada", Primeiro(a.Nome), Blocos(
+            new BlocoRetro("craque", a.Nome, sub, Foto: d.Foto(a.AtletaId), Colunas: 3, Itens:
+            [
+                new(gols.ToString(), "gols", "#19C98A"),
+                new(a.Lance(LancesSumula.Assistencia).ToString(), "assistências"),
+                new(a.Jogos.ToString(), "jogos"),
+                new($"{a.Aproveitamento}%", "aproveitamento"),
+                new(N(a.Jogos == 0 ? 0 : (double)gols / a.Jogos, "0.00"), "gols por jogo"),
+                new(seq.ToString(), "jogos seguidos marcando"),
+            ]),
+            Linhas([.. linhas])));
+    }
+
+    private static string? NomeDaPosicao(string sigla) => sigla switch
+    {
+        "GOL" => "Goleiro", "LAT" => "Lateral", "ZAG" => "Zagueiro", "MEI" => "Meia", "ATA" => "Atacante", _ => null,
+    };
+
+    private static bool NoPeriodo(Dados d, DateTimeOffset quando) => d.Ano is null || quando.ToLocalTime().Year == d.Ano;
+
+    // ---------------------------------------------------------------
+    // 3. Prêmios · ataque
+    // ---------------------------------------------------------------
+    private static ImagemRetro Ataque(Dados d)
+    {
+        string Int(double v) => ((int)v).ToString();
+        var gol = LancesSumula.Gol;
+        var temApp = d.Jogaram.Any(a => a.JogosApp > 0);
+        var revelacao = d.Estreantes.Count == 0 ? null
+            : Melhor(d.Jogaram.Where(a => d.Estreantes.Contains(a.AtletaId)), a => a.Lance(gol) + a.Lance(LancesSumula.Assistencia));
+        return new ImagemRetro("ataque", "Prêmios · ataque", "Prêmios · ataque", "Quem decidiu", Blocos(Linhas(
+            Linha(d, Melhor(d.Jogaram, a => a.Lance(gol)), "Artilheiro", Int, "gols", lance: "gol"),
+            Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.Assistencia)), "Garçom", Int, "assistências", lance: "assistencia"),
+            Linha(d, Melhor(d.Jogaram, a => a.Lance(gol) + a.Lance(LancesSumula.Assistencia)), "Participações em gol", Int, "gols + assist.", medalha: "goleador"),
+            Linha(d, Melhor(d.Jogaram.Where(a => a.Jogos >= d.MinJogos), a => (double)a.Lance(gol) / a.Jogos), "Melhor média",
+                v => N(v, "0.00"), "gols por jogo", medalha: "artilheiro_do_jogo"),
+            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.ChuteGol)), "Finalizador", Int, "chutes ao gol*", lance: "chute_ao_gol") : null,
+            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.PasseCerto)), "Maestro", Int, "passes certos*", lance: "passe_certo") : null,
+            Linha(d, revelacao, "Revelação", Int, "gols + assist.", medalha: "estreia"))),
+            temApp ? LanceALance : null);
+    }
+
+    // ---------------------------------------------------------------
+    // 4. Prêmios · raça
+    // ---------------------------------------------------------------
+    private static ImagemRetro Raca(Dados d)
+    {
+        string Int(double v) => ((int)v).ToString();
+        var temApp = d.Jogaram.Any(a => a.JogosApp > 0);
+        var semCartao = d.Jogaram.ToDictionary(a => a.AtletaId,
+            a => d.DoAtleta.TryGetValue(a.AtletaId, out var l) ? l.Count(x => x.Q.Amarelos + x.Q.Azuis + x.Q.Vermelhos == 0) : 0);
+        int Cartoes(AtletaEstatistica a) => a.Lance(LancesSumula.Amarelo) + a.Lance(LancesSumula.Azul) + a.Lance(LancesSumula.Vermelho);
+        return new ImagemRetro("raca", "Prêmios · raça", "Prêmios · raça", "Quem segurou", Blocos(Linhas(
+            Linha(d, Melhor(d.Jogaram, a => a.Jogos), "Sempre presente", Int, $"de {d.Jogos.Count} jogos", medalha: "presenca"),
+            Linha(d, Melhor(d.Jogaram, a => a.Vitorias), "Mais vitórias", Int, "vitórias", medalha: "vencedor"),
+            Linha(d, Melhor(d.Jogaram.Where(a => a.ComResultado >= d.MinJogos), a => a.Aproveitamento), "Pé quente", v => $"{v}%", "aproveitamento", medalha: "invicto"),
+            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.Defesa)), "Paredão", Int, "defesas*", lance: "defesa") : null,
+            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.Desarme)), "Xerife", Int, "desarmes*", lance: "desarme") : null,
+            Linha(d, Melhor(d.Jogaram, a => semCartao[a.AtletaId]), "Jogo limpo", Int, "jogos sem cartão", medalha: "jogo_limpo"),
+            Linha(d, Melhor(d.Jogaram, a => Cartoes(a)), "Pé pesado", Int, "cartões", lance: "falta_cometida", ruim: true))),
+            temApp ? LanceALance : null);
+    }
+
+    // ---------------------------------------------------------------
+    // 5. Votação da galera: quem mais ganhou cada categoria
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Votacao(Dados d, IReadOnlyList<PremioDaVotacao> premios)
+    {
+        var doAno = premios.Where(p => NoPeriodo(d, p.DataHora)).ToList();
+        if (doAno.Count == 0) return null;
+        var linhas = new List<LinhaRetro?>();
+        foreach (var cat in CategoriasDeVoto.Todas)
+        {
+            var m = doAno.Where(p => p.Categoria == cat.Chave).GroupBy(p => p.AtletaId)
+                .Select(g => (Id: g.Key, Vezes: g.Count())).OrderByDescending(x => x.Vezes).ThenBy(x => d.Nome(x.Id)).FirstOrDefault();
+            if (m.Vezes == 0) continue;
+            linhas.Add(new LinhaRetro(d.Fotos(m.Id), cat.Nome, d.Nome(m.Id), $"{m.Vezes}×", m.Vezes == 1 ? "eleito" : "eleito", Voto: cat.Chave, Ruim: cat.Zoeira));
+        }
+        var jogos = doAno.Select(p => p.PartidaId).Distinct().Count();
+        return new ImagemRetro("votacao", "Votação da galera", "Votação da galera", "O povo escolheu", Blocos(Linhas([.. linhas])),
+            $"{jogos} {(jogos == 1 ? "jogo" : "jogos")} com votação");
+    }
+
+    // ---------------------------------------------------------------
+    // 6. Sequências
+    // ---------------------------------------------------------------
+    /// <summary>A maior sequência de jogos seguidos (dos jogos dele) em que a condição vale.</summary>
+    private static int MaiorSequencia(Dados d, Guid id, Func<(JogoEstatistica Jogo, QuemJogou Q), bool> vale) =>
+        MaiorTrecho(d, id, vale).Tamanho;
+
+    private static (int Tamanho, int Inicio) MaiorTrecho(Dados d, Guid id, Func<(JogoEstatistica Jogo, QuemJogou Q), bool> vale)
+    {
+        if (!d.DoAtleta.TryGetValue(id, out var l)) return (0, 0);
+        int melhor = 0, inicio = 0, atual = 0;
+        for (var i = 0; i < l.Count; i++)
+        {
+            atual = vale(l[i]) ? atual + 1 : 0;
+            if (atual > melhor) { melhor = atual; inicio = i - atual + 1; }
+        }
+        return (melhor, inicio);
+    }
+
+    /// <summary>O atleta com a maior sequência, e os quadradinhos dela.</summary>
+    private static LinhaRetro? LinhaDeSequencia(Dados d, string categoria, string unidade, Func<(JogoEstatistica Jogo, QuemJogou Q), bool> vale,
+        bool ruim = false, bool quadradinhos = true, string? lance = null, string? medalha = null, Func<Guid, bool>? quem = null)
+    {
+        var m = d.DoAtleta.Keys.Where(id => quem?.Invoke(id) ?? true)
+            .Select(id => (Id: id, T: MaiorTrecho(d, id, vale)))
+            .Where(x => x.T.Tamanho >= 2)
+            .OrderByDescending(x => x.T.Tamanho).ThenByDescending(x => d.DoAtleta[x.Id].Count).ThenBy(x => d.Nome(x.Id))
+            .FirstOrDefault();
+        if (m.T.Tamanho == 0) return null;
+        string? seq = null;
+        if (quadradinhos)
+            seq = new string(d.DoAtleta[m.Id].Skip(m.T.Inicio).Take(Math.Min(m.T.Tamanho, 16)).Select(x => Resultado(x.Jogo, x.Q.Lado)).ToArray());
+        return new LinhaRetro(d.Fotos(m.Id), categoria, d.Nome(m.Id), m.T.Tamanho.ToString(), unidade, lance, medalha, null, ruim, false, seq);
+    }
+
+    private static ImagemRetro Sequencias(Dados d)
+    {
+        // Jejum de gol: só de quem marcou no período e não é goleiro (zagueiro que nunca marca não é jejum)
+        bool Marcador(Guid id) => d.Atletas.TryGetValue(id, out var a) && a.Lance(LancesSumula.Gol) > 0
+                                  && PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault()) != "GOL";
+
+        // O time com a maior sequência de vitórias
+        string? nota = null;
+        var recorde = 1;
+        foreach (var (lado, nome) in new[] { (TimePelada.Vermelho, "Vermelho"), (TimePelada.Amarelo, "Amarelo") })
+        {
+            int melhor = 0, atual = 0;
+            foreach (var j in d.Jogos) { atual = Resultado(j, lado) == 'V' ? atual + 1 : 0; melhor = Math.Max(melhor, atual); }
+            if (melhor > recorde) { recorde = melhor; nota = $"{nome}: {melhor} vitórias seguidas"; }
+        }
+
+        return new ImagemRetro("sequencias", "Sequências", "Sequências", "Embalados e azarados", Blocos(Linhas(
+            LinhaDeSequencia(d, "Vitórias seguidas", "jogos", x => Resultado(x.Jogo, x.Q.Lado) == 'V', medalha: "vencedor"),
+            LinhaDeSequencia(d, "Invicto", "jogos sem perder", x => Resultado(x.Jogo, x.Q.Lado) != 'D', medalha: "invicto"),
+            LinhaDeSequencia(d, "Jogos seguidos marcando", "jogos", x => x.Q.Gols > 0, quadradinhos: false, lance: "gol"),
+            LinhaDeSequencia(d, "Assistência seguida", "jogos", x => x.Q.Assistencias > 0, quadradinhos: false, lance: "assistencia"),
+            LinhaDeSequencia(d, "Derrotas seguidas", "jogos", x => Resultado(x.Jogo, x.Q.Lado) == 'D', ruim: true),
+            LinhaDeSequencia(d, "Jejum de vitória", "jogos sem vencer", x => Resultado(x.Jogo, x.Q.Lado) != 'V', ruim: true),
+            LinhaDeSequencia(d, "Jejum de gol", "jogos sem marcar", x => x.Q.Gols == 0, ruim: true, quadradinhos: false, quem: Marcador))),
+            nota);
+    }
+
+    // ---------------------------------------------------------------
+    // 7. Duplas e rivalidades
+    // ---------------------------------------------------------------
+    private sealed class Par
+    {
+        public int Juntos, VitJuntos, DerJuntos, GolsA, GolsB;           // no mesmo time
+        public int Contra, VitA, VitB;                                  // em times opostos (A = o de menor Id)
+    }
+
+    private static ImagemRetro Duplas(Dados d)
+    {
+        const int Min = 5;
+        var pares = new Dictionary<(Guid A, Guid B), Par>();
+        foreach (var j in d.Jogos)
+        {
+            var q = j.QuemJogou.GroupBy(x => x.AtletaId).Select(g => g.First()).ToList();
+            for (var i = 0; i < q.Count; i++)
+                for (var k = i + 1; k < q.Count; k++)
+                {
+                    var (x, y) = q[i].AtletaId.CompareTo(q[k].AtletaId) < 0 ? (q[i], q[k]) : (q[k], q[i]);
+                    if (!pares.TryGetValue((x.AtletaId, y.AtletaId), out var p)) pares[(x.AtletaId, y.AtletaId)] = p = new Par();
+                    var rx = Resultado(j, x.Lado);
+                    if (x.Lado == y.Lado)
+                    {
+                        p.Juntos++;
+                        if (rx == 'V') p.VitJuntos++;
+                        if (rx == 'D') p.DerJuntos++;
+                        p.GolsA += x.Gols;
+                        p.GolsB += y.Gols;
+                    }
+                    else
+                    {
+                        p.Contra++;
+                        if (rx == 'V') p.VitA++;
+                        if (rx == 'D') p.VitB++;
+                    }
+                }
+        }
+
+        string Dupla((Guid A, Guid B) k) => $"{Primeiro(d.Nome(k.A))} e {Primeiro(d.Nome(k.B))}";
+        LinhaRetro? DePar(string cat, Func<Par, int> valor, string unidade, bool ruim = false, Func<Par, bool>? filtro = null)
+        {
+            var m = pares.Where(p => p.Value.Juntos >= Min && (filtro?.Invoke(p.Value) ?? true) && valor(p.Value) > 0)
+                .OrderByDescending(p => valor(p.Value)).ThenByDescending(p => p.Value.Juntos).ThenBy(p => Dupla(p.Key)).FirstOrDefault();
+            return m.Value is null ? null : new LinhaRetro(d.Fotos(m.Key.A, m.Key.B), cat, Dupla(m.Key), valor(m.Value).ToString(), unidade, Ruim: ruim);
+        }
+
+        // Freguês: quem mais venceu outro (a maior diferença no confronto)
+        LinhaRetro? fregues = null;
+        var f = pares.Where(p => p.Value.Contra >= Min && p.Value.VitA != p.Value.VitB)
+            .OrderByDescending(p => Math.Abs(p.Value.VitA - p.Value.VitB)).ThenByDescending(p => p.Value.Contra).FirstOrDefault();
+        if (f.Value is { } pf)
+        {
+            var (dono, fre, a, b) = pf.VitA > pf.VitB ? (f.Key.A, f.Key.B, pf.VitA, pf.VitB) : (f.Key.B, f.Key.A, pf.VitB, pf.VitA);
+            fregues = new LinhaRetro(d.Fotos(dono, fre), "Freguês", $"{Primeiro(d.Nome(dono))} sobre {Primeiro(d.Nome(fre))}", $"{a}-{b}",
+                "no confronto", Contra: true);
+        }
+        // O maior clássico: os dois que mais se enfrentaram
+        LinhaRetro? classico = null;
+        var c = pares.Where(p => p.Value.Contra >= Min).OrderByDescending(p => p.Value.Contra).ThenBy(p => Dupla(p.Key)).FirstOrDefault();
+        if (c.Value is { } pc)
+            classico = new LinhaRetro(d.Fotos(c.Key.A, c.Key.B), "Maior clássico", $"{Primeiro(d.Nome(c.Key.A))} x {Primeiro(d.Nome(c.Key.B))}",
+                $"{pc.VitA}-{pc.VitB}", $"{pc.Contra} jogos", Contra: true);
+
+        // Vira-casaca: quem mais dividiu os jogos entre os dois times
+        LinhaRetro? vira = null;
+        var v = d.DoAtleta.Where(x => x.Value.Count >= Math.Max(10, d.MinJogos))
+            .Select(x => (Id: x.Key, V: x.Value.Count(y => y.Q.Lado == TimePelada.Vermelho), A: x.Value.Count(y => y.Q.Lado == TimePelada.Amarelo)))
+            .OrderBy(x => Math.Abs(x.V - x.A)).ThenByDescending(x => x.V + x.A).FirstOrDefault();
+        if (v.Id != Guid.Empty)
+            vira = new LinhaRetro(d.Fotos(v.Id), "Vira-casaca", d.Nome(v.Id), $"{v.V}/{v.A}", "Vermelho/Amarelo");
+
+        // Dupla de gol: os dois juntos marcaram mais (cada um com pelo menos um quarto dos gols da dupla)
+        return new ImagemRetro("duplas", "Duplas e rivalidades", "Duplas e rivalidades", "Juntos e contra", Blocos(Linhas(
+            DePar("Dupla de ouro", p => p.VitJuntos, "vitórias juntos"),
+            DePar("Dupla de gol", p => p.GolsA + p.GolsB, "gols jogando juntos",
+                filtro: p => Math.Min(p.GolsA, p.GolsB) * 4 >= p.GolsA + p.GolsB),
+            DePar("Dupla pé frio", p => p.DerJuntos, "derrotas juntos", ruim: true),
+            fregues, classico, vira)),
+            $"mín. {Min} jogos juntos");
+    }
+
+    // ---------------------------------------------------------------
+    // 8. Curiosidades
+    // ---------------------------------------------------------------
+    private static ImagemRetro Curiosidades(Dados d)
+    {
+        string Int(double v) => ((int)v).ToString();
+        // Decisivo: gols em vitórias por um gol de diferença
+        var decisivos = new Dictionary<Guid, int>();
+        foreach (var j in d.Jogos.Where(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo) == 1))
+            foreach (var q in j.QuemJogou.Where(q => q.Gols > 0 && Resultado(j, q.Lado) == 'V'))
+                decisivos[q.AtletaId] = decisivos.GetValueOrDefault(q.AtletaId) + q.Gols;
+
+        // O placar mais comum (o maior primeiro: 5 x 4)
+        var placar = d.Jogos.GroupBy(j => (Math.Max(j.PlacarVermelho, j.PlacarAmarelo), Math.Min(j.PlacarVermelho, j.PlacarAmarelo)))
+            .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key.Item1 + g.Key.Item2).FirstOrDefault();
+        var porUm = d.Jogos.Count(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo) == 1);
+        var empates = d.Jogos.Count(j => j.PlacarVermelho == j.PlacarAmarelo);
+
+        var semAtleta = new List<LinhaRetro>();
+        if (placar is not null && placar.Count() >= 2)
+            semAtleta.Add(new LinhaRetro([], "Placar mais comum", $"{placar.Key.Item1} x {placar.Key.Item2}", $"{placar.Count()}×", "no ano", Lance: "gol"));
+        if (porUm > 0)
+            semAtleta.Add(new LinhaRetro([], "Decididos por 1 gol", "Jogos no detalhe", porUm.ToString(), $"de {d.Jogos.Count} jogos", Medalha: "artilheiro_do_jogo"));
+        if (empates > 0)
+            semAtleta.Add(new LinhaRetro([], "Empates", "Ninguém levou", empates.ToString(), $"de {d.Jogos.Count} jogos", Medalha: "invicto"));
+
+        return new ImagemRetro("curiosidades", "Curiosidades", "Curiosidades", "Os detalhes", Blocos(Linhas(
+            Linha(d, Melhor(d.Jogaram, a => decisivos.GetValueOrDefault(a.AtletaId)), "Decisivo", Int, "gols em vitórias por 1", medalha: "vencedor"),
+            semAtleta.ElementAtOrDefault(0), semAtleta.ElementAtOrDefault(1), semAtleta.ElementAtOrDefault(2),
+            Linha(d, Melhor(d.Jogaram, a => a.Empates), "Mais empates", Int, "empates"),
+            Linha(d, Melhor(d.Jogaram, a => a.Derrotas), "Mais derrotas", Int, "derrotas", ruim: true),
+            Linha(d, Melhor(d.Jogaram.Where(a => a.ComResultado >= d.MinJogos), a => a.Aproveitamento, menor: true), "Pé frio",
+                v => $"{v}%", "aproveitamento", ruim: true))));
+    }
+
+    // ---------------------------------------------------------------
+    // 9. Recordes
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Recordes(Dados d)
+    {
+        if (d.Jogos.Count == 0) return null;
+        string Int(double v) => ((int)v).ToString();
+        var goleada = d.Jogos.OrderByDescending(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo))
+            .ThenByDescending(j => j.PlacarVermelho + j.PlacarAmarelo).First();
+        var maisGols = d.Jogos.OrderByDescending(j => j.PlacarVermelho + j.PlacarAmarelo).ThenBy(j => j.DataHora).First();
+
+        // Num jogo só: mais gols e mais assistências de um atleta
+        (Guid Id, int V, DateTimeOffset? Quando) NoJogo(Func<QuemJogou, int> valor) =>
+            d.Jogos.SelectMany(j => j.QuemJogou.Select(q => (Id: q.AtletaId, V: valor(q), Quando: j.DataHora)))
+                .OrderByDescending(x => x.V).ThenBy(x => x.Quando).FirstOrDefault();
+        var g = NoJogo(q => q.Gols);
+        var a = NoJogo(q => q.Assistencias);
+        var hat = d.DoAtleta.ToDictionary(x => x.Key, x => x.Value.Count(y => y.Q.Gols >= 3));
+        var contra = d.DoAtleta.ToDictionary(x => x.Key, x => x.Value.Sum(y => y.Q.GolsContra));
+
+        // O mês com mais gols
+        var mes = d.Jogos.Where(j => j.DataHora is not null)
+            .GroupBy(j => (j.DataHora!.Value.ToLocalTime().Year, j.DataHora!.Value.ToLocalTime().Month))
+            .Select(x => (x.Key, Gols: x.Sum(j => j.PlacarVermelho + j.PlacarAmarelo))).OrderByDescending(x => x.Gols).FirstOrDefault();
+        var lotado = d.Jogos.Where(j => j.QuemJogou.Count > 0).OrderByDescending(j => j.QuemJogou.Count).ThenBy(j => j.DataHora).FirstOrDefault();
+
+        var linhas = new List<LinhaRetro?>
+        {
+            g.V >= 2 ? new LinhaRetro(d.Fotos(g.Id), "Mais gols num jogo", $"{d.Nome(g.Id)} · {Data(g.Quando)}", g.V.ToString(), "gols", Lance: "gol") : null,
+            a.V >= 2 ? new LinhaRetro(d.Fotos(a.Id), "Mais assistências num jogo", $"{d.Nome(a.Id)} · {Data(a.Quando)}", a.V.ToString(), "assistências", Lance: "assistencia") : null,
+            Linha(d, Melhor(d.Jogaram, x => hat.GetValueOrDefault(x.AtletaId)), "Mais hat-tricks", Int, "hat-tricks", medalha: "hat_trick"),
+            mes.Gols > 0 ? new LinhaRetro([], "Mês com mais gols",
+                Br.DateTimeFormat.GetMonthName(mes.Key.Month) is var m ? char.ToUpper(m[0]) + m[1..] : "", mes.Gols.ToString(), "gols", Medalha: "artilheiro_do_mes") : null,
+            lotado is not null ? new LinhaRetro([], "Recorde de presentes", $"Jogo de {Data(lotado.DataHora)}", lotado.QuemJogou.Count.ToString(), "atletas", Medalha: "presenca") : null,
+            Linha(d, Melhor(d.Jogaram, x => contra.GetValueOrDefault(x.AtletaId)), "Pé torto", Int, "gols contra", lance: "gol_contra", ruim: true),
+        };
+
+        return new ImagemRetro("recordes", "Recordes", "Recordes", "Jogos que ficaram", Blocos(
+            new BlocoRetro("placar", Rotulo: $"Maior goleada · {Data(goleada.DataHora)}", GolsA: goleada.PlacarVermelho, GolsB: goleada.PlacarAmarelo),
+            Linhas([.. linhas])),
+            $"Jogo com mais gols: {maisGols.PlacarVermelho + maisGols.PlacarAmarelo} · {Data(maisGols.DataHora)}");
+    }
+
+    // ---------------------------------------------------------------
+    // 10. Cartola da pelada (retrospectiva_cartola, migração 0015)
+    // ---------------------------------------------------------------
+    private static ImagemRetro? Cartola(Dados d, JObject? cartola)
+    {
+        if (cartola is null) return null;
+        static string? S(JToken? t, string k) => t?[k]?.Type is null or JTokenType.Null ? null : (string?)t[k];
+        static decimal Dec(JToken? t, string k) => t?[k]?.Type is JTokenType.Integer or JTokenType.Float ? (decimal)t[k]! : 0;
+        string Pts(decimal p) => p.ToString(p == Math.Floor(p) ? "0" : "0.0", Br);
+
+        VagaNoCartao Foto(JToken t, string nomeReserva)
+        {
+            if (Guid.TryParse(S(t, "atleta_id"), out var id) && d.Atletas.ContainsKey(id)) return d.Foto(id);
+            var nome = S(t, "atleta_nome") ?? S(t, "nome") ?? nomeReserva;
+            return CartaoCompartilhado.Vaga(nome, S(t, "foto_url"), PosicoesAtleta.Sigla(S(t, "posicao")), null, null, null, false);
+        }
+
+        var linhas = new List<LinhaRetro?>();
+        var cores = new[] { "#F5C518", "#C9D4CE", "#C98A4B" };
+        var rotulos = new[] { "Campeão", "Vice", "3º lugar" };
+        if (cartola["ranking"] is JArray ranking)
+            foreach (var (t, i) in ranking.Take(3).Select((t, i) => (t, i)))
+            {
+                var time = S(t, "nome_time") ?? "";
+                var dono = S(t, "atleta_nome") ?? S(t, "nome_usuario") ?? "";
+                linhas.Add(new LinhaRetro([Foto(t, dono)], $"{rotulos[i]} · {Primeiro(dono)}", time, Pts(Dec(t, "pontos")), "pontos",
+                    Posicao: (i + 1).ToString(), CorPosicao: cores[i]));
+            }
+        if (cartola["maior_rodada"] is JObject mr)
+        {
+            var dono = S(mr, "atleta_nome") ?? S(mr, "nome_usuario") ?? "";
+            // O Newtonsoft já lê a data como data: converter para texto e voltar troca dia e mês
+            DateTimeOffset? quando = mr["data_hora"] switch
+            {
+                { Type: JTokenType.Date } t => ((JValue)t).Value switch { DateTimeOffset o => o, DateTime x => new DateTimeOffset(x), _ => null },
+                { Type: JTokenType.String } t when DateTimeOffset.TryParse((string?)t, CultureInfo.InvariantCulture, DateTimeStyles.None, out var q) => q,
+                _ => null,
+            };
+            linhas.Add(new LinhaRetro([Foto(mr, dono)], $"Maior rodada · {Data(quando)}", $"{S(mr, "nome_time")} · {Primeiro(dono)}",
+                Pts(Dec(mr, "pontos")), "pontos"));
+        }
+        foreach (var (chave, cat, unidade) in new[]
+                 {
+                     ("mais_escalado", "Mais escalado", "escalações"), ("mais_capitao", "Capitão favorito", "vezes capitão"),
+                     ("mais_pontos", "Mais pontos no ano", "pontos"), ("tecnico", "Técnico campeão", "pontos"),
+                 })
+            if (cartola[chave] is JObject o)
+                linhas.Add(new LinhaRetro([Foto(o, S(o, "nome") ?? "")], cat, S(o, "nome") ?? "", Pts(Dec(o, "valor")), unidade));
+
+        return new ImagemRetro("cartola", "Cartola da pelada", "Cartola da pelada", "Os cartoleiros", Blocos(Linhas([.. linhas])));
+    }
+
+    /// <summary>As imagens viram os cartões do cartao.js (tipo "retro"), com "3/10" na pílula do topo.</summary>
+    public static List<CartaoCompartilhado?> Cartoes(IReadOnlyList<ImagemRetro> imagens, int? ano)
+    {
+        var periodo = ano?.ToString() ?? "Geral";
+        return imagens.Select((im, i) => (CartaoCompartilhado?)new CartaoCompartilhado(
+            CartaoCompartilhado.TipoRetro, im.Titulo, $"Retrospectiva {periodo}", im.Chamada,
+            $"Retrospectiva {periodo} da pelada: {im.Nome.ToLowerInvariant()}.", $"retrospectiva-{periodo.ToLowerInvariant()}-{i + 1:00}-{im.Chave}.png",
+            Blocos: im.Blocos, Observacao: im.Observacao)).ToList();
+    }
+}

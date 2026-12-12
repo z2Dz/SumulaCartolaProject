@@ -30,7 +30,9 @@ public sealed record CartaoCompartilhado(
     CampoNoCartao? Campo = null,
     AtletaNoCartao? Atleta = null,
     List<AtletaNoTop3>? Top3 = null,
-    string? Nivel = null)   // a cor da carta do TipoCarta: "ouro", "prata", "bronze" ou "verde"
+    string? Nivel = null,   // a cor da carta do TipoCarta: "ouro", "prata", "bronze" ou "verde"
+    List<BlocoRetro>? Blocos = null,   // TipoRetro: os blocos da imagem (Models/Retrospectiva.cs)
+    string? Observacao = null)         // TipoRetro: a linha pequena no fim ("* só súmulas lance a lance")
 {
     public const string TipoTimes = "times";
     public const string TipoResultado = "resultado";
@@ -40,6 +42,8 @@ public sealed record CartaoCompartilhado(
     public const string TipoTop3 = "top3";
     /// <summary>O card da rodada de um atleta: uma carta só, no estilo das do Top 3 (Top3[0] e Nivel).</summary>
     public const string TipoCarta = "carta";
+    /// <summary>Uma imagem da retrospectiva da temporada (Models/Retrospectiva.cs): blocos empilhados.</summary>
+    public const string TipoRetro = "retro";
 
     /// <summary>O nome da pelada, embaixo do título quando não há um time.</summary>
     public const string Pelada = "Rivvals by AFC";
