@@ -1518,6 +1518,15 @@ async function corpoRetro(c, k, grupos) {
             }
         }
     }
+    // As sequências: a linha do dono e os quadradinhos dos jogos encolhem juntos até caber
+    const seqs = blocos.filter(b => b.tipo === 'sequencia');
+    if (seqs.length) {
+        // A linha do dono e a linha do tempo encolhem juntas até caber
+        let cab = 128, trilho = 72;
+        const ajustar = () => seqs.forEach(b => { b.cabH = cab; b.trilhoH = trilho; });
+        ajustar();
+        while (total() > disponivel && (trilho > 48 || cab > 92)) { if (trilho > 48) trilho -= 2; if (cab > 92) cab -= 2; ajustar(); }
+    }
     for (const b of blocos.filter(temPerfil)) {
         b.alturaPerfil = 300;
         const minimo = blocos.reduce((s, x) => s + alturaDoBloco(x, 92, 112), 0);
@@ -1555,6 +1564,7 @@ async function corpoRetro(c, k, grupos) {
         else if (b.tipo === 'mini') await retroMini(c, b.linhas || [], b.colunas || 2, y, linhaH);
         else if (b.tipo === 'duelo') await retroDuelo(c, b, y, h);
         else if (b.tipo === 'trilha') retroTrilha(c, b, y);
+        else if (b.tipo === 'sequencia') await retroSequencia(c, b, y);
         else if (b.tipo === 'calendario') await retroCalendario(c, b.meses || [], b.colunas || 3, y, gradeH);
         y += h + RETRO_ESPACO + folga;
     }
@@ -1602,6 +1612,54 @@ function retroTrilha(c, b, y) {
     escrever(c, legenda, M, y + fileiras * (lado + TRILHA_ESPACO) + 26, { fonte: '500 24px "Barlow"', cor: cor('--rv-texto-suave'), max: L - 2 * M });
 }
 
+// A sequência: a linha do dono (como nas outras imagens) e, embaixo, a LINHA DO TEMPO do período: os meses (ou os dias,
+// ou os anos) em colunas, um traço por jogo na data em que foi (verde = marcou / venceu / estava; cinza = empate;
+// vermelho = derrota; escuro = não marcou / faltou) e a sequência numa faixa amarela, com as datas do começo e do fim.
+const SEQ_DATAS = 32, SEQ_EIXO = 30;
+function alturaDaSequencia(b) { return (b.cabH || 128) + 10 + SEQ_DATAS + (b.trilhoH || 72) + SEQ_EIXO; }
+function trilhoDaSequencia(b, y) {
+    const t = y + (b.cabH || 128) + 10 + SEQ_DATAS;
+    return { x: M, y: t, w: L - 2 * M, h: b.trilhoH || 72 };
+}
+async function retroSequencia(c, b, y) {
+    const l = (b.linhas || [])[0];
+    if (l) await retroLinha(c, l, M, y, L - 2 * M, b.cabH || 128);
+    const tr = trilhoDaSequencia(b, y), eixo = b.eixo || [], tempo = b.tempo || [], itens = b.itens || [];
+    const pad = 14, xDe = f => tr.x + pad + f * (tr.w - 2 * pad);
+    // O fundo: as colunas do período, uma sim outra não um pouco mais claras, e os rótulos embaixo
+    retangulo(c, tr.x, tr.y, tr.w, tr.h, 14, '#0F1C18');
+    const col = (tr.w - 2 * pad) / Math.max(1, eixo.length);
+    eixo.forEach((rot, i) => {
+        if (i % 2 === 0) { c.fillStyle = 'rgba(255,255,255,.035)'; c.fillRect(tr.x + pad + i * col, tr.y + 6, col, tr.h - 12); }
+        escrever(c, rot, tr.x + pad + (i + 0.5) * col, tr.y + tr.h + 24, { fonte: '600 20px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: col, alinhar: 'center' });
+    });
+    // A faixa da sequência
+    const ini = b.golsA || 0, fim = ini + (b.golsB || 0) - 1;
+    const passo = itens.length > 1 ? (tr.w - 2 * pad) / itens.length : 30;
+    const traco = Math.max(5, Math.min(14, passo * 0.55));
+    if (fim >= ini && tempo[ini] !== undefined) {
+        const x0 = xDe(tempo[ini]) - traco, x1 = xDe(tempo[fim]) + traco;
+        retangulo(c, x0, tr.y + 4, x1 - x0, tr.h - 8, 10, hexComAlfa(cor('--rv-atencao'), 0.16));
+        c.save(); c.lineWidth = 4; c.strokeStyle = cor('--rv-atencao');
+        c.beginPath(); c.roundRect(x0, tr.y + 4, x1 - x0, tr.h - 8, 10); c.stroke(); c.restore();
+        // As datas em cima: nas pontas; faixa curta, as duas juntas no meio
+        const fonte = '700 26px "Barlow Condensed"', amarelo = cor('--rv-atencao'), yd = tr.y - 10;
+        const de = itens[ini]?.valor || '', ate = itens[fim]?.valor || '';
+        if (x1 - x0 < 150) escrever(c, `${de} – ${ate}`, Math.min(Math.max((x0 + x1) / 2, M + 60), L - M - 60), yd, { fonte, cor: amarelo, max: 160, alinhar: 'center' });
+        else {
+            escrever(c, de, Math.max(x0, M), yd, { fonte, cor: amarelo, max: 90 });
+            escrever(c, ate, Math.min(x1, L - M), yd, { fonte, cor: amarelo, max: 90, alinhar: 'right' });
+        }
+    }
+    // Os jogos
+    const cores = { G: cor('--rv-destaque'), V: cor('--rv-destaque'), E: '#8A9A93', D: '#E5484D', N: '#33413C' };
+    itens.forEach((it, i) => {
+        const x = xDe(tempo[i] ?? 0) - traco / 2, dentro = i >= ini && i <= fim;
+        const h = dentro ? tr.h - 26 : tr.h - 34;
+        retangulo(c, x, tr.y + (tr.h - h) / 2, traco, h, Math.min(5, traco / 2), cores[it.cor] || cores.N);
+    });
+}
+
 function alturaDoBloco(b, linhaH, gradeH) {
     const linhasDaGrade = n => Math.ceil(n / (b.colunas || 2));
     switch (b.tipo) {
@@ -1619,6 +1677,7 @@ function alturaDoBloco(b, linhaH, gradeH) {
         case 'mini': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 2)); return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'duelo': return 170;
         case 'trilha': return alturaDaTrilha(b);
+        case 'sequencia': return alturaDaSequencia(b);
         case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
         default: return 0;
     }
@@ -2462,7 +2521,7 @@ export async function enviarVideo(baixar) {
 // As cenas trocam no ritmo da música: cada uma dura um número inteiro de compassos.
 const BATIDA = 60 / 124, COMPASSO = 4 * BATIDA, MUSICA_INICIO = 1.45;
 const ABERTURA = MUSICA_INICIO + COMPASSO, ENCERRAMENTO = 4;
-const COMPASSOS_DA_CENA = { capa: 3, calendario: 2, craque: 3, ataque: 3, 'melhor-sequencia': 3, 'rei-do-classico': 2, historico: 2, selecao: 3 };
+const COMPASSOS_DA_CENA = { capa: 3, calendario: 2, craque: 3, ataque: 3, 'melhor-sequencia': 4, 'rei-do-classico': 2, historico: 2, selecao: 3 };
 const BLOCOS_VIVOS = ['numero', 'grade', 'placar'];
 // A camada do corpo vai de CAMADA_TOPO até CAMADA_FIM (não a imagem inteira: economiza memória no celular)
 const CAMADA_TOPO = 470, CAMADA_FIM = FIM_CORPO + 60;
@@ -2544,6 +2603,12 @@ function pecasDoBloco(tela, b, y, h, linhaH, gradeH) {
             const fileiras = Math.ceil(n / p);
             itens.push(R(0, y + fileiras * (lado + TRILHA_ESPACO), L, 40, 'subir'));
             return { peso: 2, itens };
+        }
+        case 'sequencia': {
+            // O dono entra de lado; a linha do tempo se abre da esquerda para a direita
+            const tr = trilhoDaSequencia(b, y);
+            return { peso: 1.2, itens: [R(M - 6, y - 6, L - 2 * M + 12, (b.cabH || 128) + 12, 'lado'),
+                { ...R(0, tr.y - SEQ_DATAS - 6, L, SEQ_DATAS + tr.h + SEQ_EIXO + 12, 'esquerda'), dur: 1.2 }] };
         }
         case 'calendario': {
             const col = b.colunas || 3, w = (L - 2 * M - 14 * (col - 1)) / col;

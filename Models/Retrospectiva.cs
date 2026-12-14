@@ -33,7 +33,9 @@ public sealed record BlocoRetro(
     List<string>? Posicoes = null,          // "craque": o campo com as posições em que ele joga
     List<EixoNoCartao>? Radar = null,       // "craque": o radar dos atributos (como na tela de Estatísticas)
     List<ItemRetro>? Barras = null,
-    string? Rotulo2 = null);                // "craque": o título do gráfico de barras        // "craque": os gols mês a mês (no resumo do mês: jogo a jogo), em barras
+    string? Rotulo2 = null,
+    List<double>? Tempo = null,             // "sequencia": onde cada jogo cai na linha do tempo (0 = começo do período, 1 = fim)
+    List<string>? Eixo = null);             // "sequencia": os rótulos da linha do tempo (os meses, os dias ou os anos)                // "craque": o título do gráfico de barras        // "craque": os gols mês a mês (no resumo do mês: jogo a jogo), em barras
 
 /// <summary>
 /// Um quadro do calendário ("calendario"): o mês (ou o ano, no Geral), as vitórias de cada time, os empates e os gols.
@@ -449,32 +451,101 @@ public static class CalculoDaRetrospectiva
     }
 
     // ---------------------------------------------------------------
-    // Melhor sequência: a maior sequência de jogos marcando e a de vitórias, com os quadradinhos de todos os jogos
-    // da pessoa no período (a sequência com a borda amarela).
+    // Melhor sequência: as maiores sequências do período (gols, vitórias, invencibilidade e presença). Cada uma com
+    // a linha do dono e, embaixo, a LINHA DO TEMPO do período: um traço por jogo dele na data em que foi (cor = o que
+    // aconteceu) e a sequência marcada em amarelo, com as datas do começo e do fim.
+    // Bloco "sequencia": Linhas = [o dono], Itens = os jogos (Valor = a data, Cor = "G"/"N" ou "V"/"E"/"D"),
+    // Tempo = a posição de cada jogo, Eixo = os rótulos, GolsA/GolsB = o começo e o tamanho da sequência,
+    // Detalhe = "gols", "resultados" ou "presenca" (para a legenda).
     // ---------------------------------------------------------------
     private static ImagemRetro? MelhorSequencia(Dados d)
     {
-        var blocos = new List<BlocoRetro?>();
-        void Secao(string categoria, string unidade, Func<(JogoEstatistica Jogo, QuemJogou Q), bool> vale,
-            Func<(JogoEstatistica Jogo, QuemJogou Q), char> letra, string tipo, string? lance, string? medalha)
+        var comData = d.Jogos.Where(j => j.DataHora is not null).Select(j => j.DataHora!.Value.ToLocalTime().DateTime).ToList();
+        if (comData.Count == 0) return null;
+
+        // O período da linha do tempo: o ano (meses), o mês (dias) ou, no Geral, do primeiro ao último ano
+        DateTime ini, fim;
+        List<string> eixo;
+        if (d.Ano is { } ano && d.Mes is { } mes)
         {
-            var melhor = d.DoAtleta.Select(x => (Id: x.Key, T: MaiorTrecho(d, x.Key, vale)))
-                .Where(x => x.T.Tamanho >= 2)
-                .OrderByDescending(x => x.T.Tamanho).ThenBy(x => x.T.Inicio).ThenBy(x => d.Nome(x.Id)).FirstOrDefault();
-            if (melhor.Id == Guid.Empty) return;
-            var jogos = d.DoAtleta[melhor.Id];
-            var de = jogos[melhor.T.Inicio].Jogo.DataHora;
-            var ate = jogos[melhor.T.Inicio + melhor.T.Tamanho - 1].Jogo.DataHora;
-            blocos.Add(Linhas(new LinhaRetro(d.Fotos(melhor.Id), $"{categoria} · {Data(de)} a {Data(ate)}", d.Nome(melhor.Id),
-                melhor.T.Tamanho.ToString(), unidade, Lance: lance, Medalha: medalha)));
-            blocos.Add(new BlocoRetro("trilha", Valor: new string(jogos.Select(letra).ToArray()), Detalhe: tipo,
-                GolsA: melhor.T.Inicio, GolsB: melhor.T.Tamanho, Rotulo: $"Os {jogos.Count} jogos dele no {d.Unidade}"));
+            ini = new DateTime(ano, mes, 1); fim = ini.AddMonths(1);
+            eixo = [.. Enumerable.Range(0, 5).Select(k => (1 + k * 7).ToString())];
         }
-        Secao("Jogos seguidos marcando", "jogos", x => x.Q.Gols > 0, x => x.Q.Gols > 0 ? 'G' : 'N', "gols", "gol", null);
-        Secao("Vitórias seguidas", "vitórias", x => Resultado(x.Jogo, x.Q.Lado) == 'V', x => Resultado(x.Jogo, x.Q.Lado), "resultados",
-            null, "vencedor");
+        else if (d.Ano is { } a)
+        {
+            ini = new DateTime(a, 1, 1); fim = ini.AddYears(1);
+            eixo = [.. Enumerable.Range(1, 12).Select(m => Br.DateTimeFormat.GetAbbreviatedMonthName(m).TrimEnd('.').ToUpperInvariant())];
+        }
+        else
+        {
+            var de = comData.Min().Year; var ate = comData.Max().Year;
+            ini = new DateTime(de, 1, 1); fim = new DateTime(ate + 1, 1, 1);
+            eixo = [.. Enumerable.Range(de, ate - de + 1).Select(x => x.ToString())];
+        }
+        double Onde(JogoEstatistica j) => j.DataHora is { } x
+            ? Math.Clamp((x.ToLocalTime().DateTime - ini).TotalDays / (fim - ini).TotalDays, 0, 1) : 0;
+
+        var blocos = new List<BlocoRetro>();
+        void Secao(string categoria, string? lance, string? medalha, Guid id, List<JogoEstatistica> jogos, Func<JogoEstatistica, char> letra,
+            int inicio, int tamanho, string tipo, string unidade)
+        {
+            var linha = new LinhaRetro(d.Fotos(id), categoria, d.Nome(id), tamanho.ToString(), unidade, Lance: lance, Medalha: medalha);
+            blocos.Add(new BlocoRetro("sequencia", Detalhe: tipo, Linhas: [linha], GolsA: inicio, GolsB: tamanho, Eixo: eixo,
+                Itens: jogos.Select(j => new ItemRetro(Data(j.DataHora), "", letra(j).ToString())).ToList(),
+                Tempo: jogos.Select(Onde).ToList()));
+        }
+
+        // A maior sequência nos jogos dele (empate: a que começou antes, depois o nome)
+        (Guid Id, int Inicio, int Tamanho)? Maior(Func<(JogoEstatistica Jogo, QuemJogou Q), bool> vale)
+        {
+            var m = d.DoAtleta.Select(x => (Id: x.Key, T: MaiorTrecho(d, x.Key, vale)))
+                .Where(x => x.T.Tamanho >= 2)
+                .OrderByDescending(x => x.T.Tamanho).ThenBy(x => d.DoAtleta[x.Id][x.T.Inicio].Jogo.DataHora).ThenBy(x => d.Nome(x.Id))
+                .FirstOrDefault();
+            return m.Id == Guid.Empty ? null : (m.Id, m.T.Inicio, m.T.Tamanho);
+        }
+        List<JogoEstatistica> JogosDe(Guid id) => d.DoAtleta[id].Select(x => x.Jogo).ToList();
+        Func<JogoEstatistica, char> ResultadoDe(Guid id) => j => Resultado(j, j.QuemJogou.First(q => q.AtletaId == id).Lado);
+        IEnumerable<(JogoEstatistica Jogo, QuemJogou Q)> Trecho(Guid id, int i, int n) => d.DoAtleta[id].Skip(i).Take(n);
+
+        if (Maior(x => x.Q.Gols > 0) is { } g)
+        {
+            var gols = Trecho(g.Id, g.Inicio, g.Tamanho).Sum(x => x.Q.Gols);
+            Secao("Jogos seguidos marcando", "gol", null, g.Id, JogosDe(g.Id),
+                j => j.QuemJogou.First(q => q.AtletaId == g.Id).Gols > 0 ? 'G' : 'N', g.Inicio, g.Tamanho, "gols",
+                $"jogos · {gols} {(gols == 1 ? "gol" : "gols")}");
+        }
+        var v = Maior(x => Resultado(x.Jogo, x.Q.Lado) == 'V');
+        if (v is { } vv)
+            Secao("Vitórias seguidas", null, "vencedor", vv.Id, JogosDe(vv.Id), ResultadoDe(vv.Id), vv.Inicio, vv.Tamanho, "resultados", "vitórias");
+        // Invicto: só se for maior que a de vitórias (teve empate no meio; senão é a mesma história)
+        if (Maior(x => Resultado(x.Jogo, x.Q.Lado) != 'D') is { } inv && inv.Tamanho > (v?.Tamanho ?? 0))
+        {
+            var t = Trecho(inv.Id, inv.Inicio, inv.Tamanho).Select(x => Resultado(x.Jogo, x.Q.Lado)).ToList();
+            Secao("Invicto", null, "invicto", inv.Id, JogosDe(inv.Id), ResultadoDe(inv.Id), inv.Inicio, inv.Tamanho, "resultados",
+                $"sem perder · {t.Count(c => c == 'V')}V {t.Count(c => c == 'E')}E");
+        }
+
+        // Presença: os jogos SEGUIDOS DA PELADA (todos os do período) em que ele esteve; a linha mostra todos os jogos
+        var presenca = d.DoAtleta.Keys.Select(id =>
+        {
+            int melhor = 0, inicio = 0, atual = 0;
+            for (var i = 0; i < d.Jogos.Count; i++)
+            {
+                atual = d.Jogos[i].QuemJogou.Any(q => q.AtletaId == id) ? atual + 1 : 0;
+                if (atual > melhor) { melhor = atual; inicio = i - atual + 1; }
+            }
+            return (Id: id, Tamanho: melhor, Inicio: inicio);
+        }).Where(x => x.Tamanho >= 3)
+            .OrderByDescending(x => x.Tamanho).ThenBy(x => x.Inicio).ThenBy(x => d.Nome(x.Id)).FirstOrDefault();
+        if (presenca.Id != Guid.Empty)
+            Secao("Sem faltar", null, "presenca", presenca.Id, d.Jogos,
+                j => j.QuemJogou.Any(q => q.AtletaId == presenca.Id) ? 'G' : 'N', presenca.Inicio, presenca.Tamanho, "presenca",
+                presenca.Tamanho == d.Jogos.Count ? "jogos · todos!" : "jogos seguidos");
+
         if (blocos.Count == 0) return null;
-        return new ImagemRetro("melhor-sequencia", "Melhor sequência", $"As maiores do {d.Unidade}", "Melhor sequência", Blocos([.. blocos]));
+        return new ImagemRetro("melhor-sequencia", "Melhor sequência", $"As maiores do {d.Unidade}", "Melhor sequência", blocos,
+            "cada traço é um jogo, na data em que foi · amarelo = a sequência");
     }
 
     // ---------------------------------------------------------------
