@@ -64,9 +64,11 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         }
         if (jogos.Count == 0) return new(jogos, new(), new());
 
-        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO
-        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(150).Select(async bloco =>
-                (await supabase.From<TemporadaJogoAtletaDb>().Filter("jogo_id", Operator.In, bloco.ToList()).Get()).Models)))
+        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO.
+        // O Supabase devolve no máximo 1000 linhas por pedido: antes, 150 jogos (~20 atletas cada) passavam disso e
+        // o resto vinha cortado SEM aviso (faltavam súmulas do começo do ano nas listas e estatísticas).
+        // Agora: blocos menores e, dentro de cada bloco, página por página até acabar.
+        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(40).Select(LinhasDoBlocoAsync)))
             .SelectMany(x => x).ToList();
         var ids = linhas.Select(l => l.AtletaId).Distinct().Select(id => (object)id.ToString());
         var cadastro = (await Task.WhenAll(ids.Chunk(80).Select(async bloco =>
@@ -75,13 +77,38 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         return new(jogos, linhas, cadastro);
     }
 
+    /// <summary>Todas as linhas (atleta por jogo) de um bloco de jogos de papel, página por página (1000 por vez).</summary>
+    private async Task<List<TemporadaJogoAtletaDb>> LinhasDoBlocoAsync(object[] bloco)
+    {
+        const int Pagina = 1000;
+        var todas = new List<TemporadaJogoAtletaDb>();
+        for (var de = 0; ; de += Pagina)
+        {
+            var pagina = (await supabase.From<TemporadaJogoAtletaDb>()
+                .Filter("jogo_id", Operator.In, bloco.ToList())
+                .Order("jogo_id", Ordering.Ascending)
+                .Order("atleta_id", Ordering.Ascending)
+                .Range(de, de + Pagina - 1)
+                .Get()).Models;
+            todas.AddRange(pagina);
+            if (pagina.Count < Pagina) break;
+        }
+        return todas;
+    }
+
     /// <summary>Ano null = todas as temporadas. Guardado por uns minutos (não altere a tela devolvida).</summary>
     public async Task<TelaEstatisticas> CarregarAsync(int? ano)
     {
         var chave = ano ?? 0;
         if (!guardadas.TryGetValue(chave, out var g) || DateTime.UtcNow - g.Em > Validade || g.Pedido.IsFaulted || g.Pedido.IsCanceled)
             guardadas[chave] = g = (DateTime.UtcNow, LerAsync(ano));
-        try { return await g.Pedido; }
+        try
+        {
+            var tela = await g.Pedido;
+            // Sem as súmulas de papel a tela está incompleta: não guarda, para a próxima vez tentar de novo
+            if (tela.ErroPapel is not null) guardadas.Remove(chave);
+            return tela;
+        }
         catch { guardadas.Remove(chave); throw; }
     }
 
@@ -161,8 +188,16 @@ public class ServicoEstatisticas(Supabase.Client supabase)
 
         // As súmulas de PAPEL do período (Temporada) entram junto: jogos, gols, assistências, cartões e V/E/D.
         // Sem login (ou se der erro) fica só o que veio do app.
-        try { await JuntarPapelAsync(tela, ano); }
-        catch (Exception) { /* fica só o app */ }
+        // Antes o erro sumia em silêncio e a tela ficava sem o papel sem ninguém saber: agora ele aparece na tela.
+        if (supabase.Auth.CurrentUser is not null)
+        {
+            try { await JuntarPapelAsync(tela, ano); }
+            catch (Exception e)
+            {
+                tela.ErroPapel = e.Message;
+                Console.Error.WriteLine($"Súmulas de papel não entraram nas estatísticas: {e}");
+            }
+        }
 
         tela.Jogos = tela.Jogos.OrderByDescending(j => j.DataHora ?? DateTimeOffset.MinValue).ToList();
         return tela;
@@ -184,7 +219,7 @@ public class ServicoEstatisticas(Supabase.Client supabase)
         var naTela = tela.Atletas.Select(a => a.AtletaId).ToHashSet();
         var cadastro = papel.Cadastro.Where(kv => !naTela.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var eu = Guid.TryParse(supabase.Auth.CurrentUser?.Id, out var u) ? u : (Guid?)null;
-        var nomes = tela.Atletas.ToDictionary(a => a.AtletaId, a => a.Nome);
+        var nomes = tela.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First().Nome);
         foreach (var a in cadastro.Values) nomes[a.Id] = a.Nome;
 
         // A data do último jogo de cada um no app (para saber se o último jogo dele foi no papel)
@@ -195,7 +230,7 @@ public class ServicoEstatisticas(Supabase.Client supabase)
 
         var ultimoNoPapel = new Dictionary<Guid, (DateTimeOffset Data, TemporadaJogoAtletaDb Linha)>();
         var porJogo = linhas.GroupBy(l => l.JogoId).ToDictionary(g => g.Key, g => g.ToList());
-        var porAtleta = tela.Atletas.ToDictionary(a => a.AtletaId);
+        var porAtleta = tela.Atletas.GroupBy(a => a.AtletaId).ToDictionary(g => g.Key, g => g.First());
         foreach (var jogo in jogos)
         {
             var doJogo = porJogo.TryGetValue(jogo.Id, out var dj) ? dj : new List<TemporadaJogoAtletaDb>();

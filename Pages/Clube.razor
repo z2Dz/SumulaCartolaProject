@@ -221,6 +221,10 @@
                     }
                     <button type="button" class="cj-link" @onclick='() => aba = "clube"'>Meu clube</button>
                 </CartaDoJogador>
+                @* A cartinha (a mesma imagem do Compartilhar da ficha): do mês em que jogou por último ou da temporada inteira *@
+                <div class="pf-cartinha">
+                    <BotaoCompartilhar Opcoes="OpcoesDaCartinha()" Texto="Gerar minha cartinha" Compacto="true" />
+                </div>
                 @if (notas is null)
                 {
                     <p class="suave pf-eu-nota">As notas da carta saem dos lances das súmulas (gols, assistências e cartões de todas; passes, desarmes e defesas das marcadas lance a lance no app)@(anoSel == 0 ? "" : $" em {anoSel}").</p>
@@ -725,6 +729,38 @@
     private List<HistoricoGol> golsHist = new();
     private List<ResumoTemporada> resumos = new();
     private TelaEstatisticas? tela;
+
+    // A cartinha do perfil: a da temporada (o ano atual) e a do último mês em que ele jogou nesse ano
+    private IReadOnlyList<OpcaoDeImagem> OpcoesDaCartinha()
+    {
+        var ano = DateTime.Now.Year;
+        return new OpcaoDeImagem[]
+        {
+            new($"Cartinha da temporada {ano}", () => CartinhaAsync(ano, null), Dica: "Foto, nota, campo, radar e os números do ano"),
+            new("Cartinha do mês", () => CartinhaAsync(ano, 0), Dica: "Os números do último mês em que você jogou"),
+        };
+    }
+
+    /// <param name="mes">null = o ano todo; 0 = o último mês com jogo dele no ano.</param>
+    private async Task<IReadOnlyList<CartaoCompartilhado?>> CartinhaAsync(int ano, int? mes)
+    {
+        if (meu is null) return Array.Empty<CartaoCompartilhado?>();
+        TelaEstatisticas doAno;
+        try { doAno = await Estatisticas.CarregarAsync(ano); }
+        catch (Exception) { return Array.Empty<CartaoCompartilhado?>(); }
+        var periodo = ano.ToString();
+        var fonte = doAno;
+        if (mes is not null)
+        {
+            var ultimo = doAno.Jogos.Where(j => j.DataHora is { } q && q.ToLocalTime().Year == ano && j.QuemJogou.Any(x => x.AtletaId == meu.Id))
+                .Select(j => j.DataHora!.Value.ToLocalTime().Month).DefaultIfEmpty(0).Max();
+            if (ultimo == 0) return Array.Empty<CartaoCompartilhado?>();
+            fonte = CalculoDaRetrospectiva.TelaDoMes(doAno, ano, ultimo);
+            periodo = $"{CalculoDaRetrospectiva.Mes(ultimo).ToLowerInvariant()} de {ano}";
+        }
+        var est = fonte.Atletas.FirstOrDefault(a => a.AtletaId == meu.Id);
+        return est is null ? Array.Empty<CartaoCompartilhado?>() : new[] { CartoesDoApp.DoAtleta(est, periodo, fonte) };
+    }
     private int anoSel = DateTime.Now.Year;   // 0 = Geral
 
     private bool escolhendoSilhueta, salvandoSilhueta;

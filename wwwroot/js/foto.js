@@ -9,13 +9,20 @@ export function medir(src) {
     });
 }
 
+// Abre a imagem pronta para ir para o canvas e ser exportada (toDataURL). Foto de outro endereço (o storage do
+// Supabase) precisa de CORS: pede com "anonymous". Se o navegador já tinha a foto no cache sem o cabeçalho de CORS
+// (a mesma foto mostrada numa <img> da tela), o pedido falha: tenta de novo com outro endereço, sem o cache.
 function carregar(src) {
-    return new Promise((ok, erro) => {
+    const abrir = url => new Promise((ok, erro) => {
         const i = new Image();
-        i.crossOrigin = 'anonymous';   // foto de outro domínio só funciona se o servidor liberar CORS
+        if (/^https?:/i.test(url)) i.crossOrigin = 'anonymous';
         i.onload = () => ok(i);
         i.onerror = () => erro('imagem');
-        i.src = src;
+        i.src = url;
+    });
+    return abrir(src).catch(e => {
+        if (!/^https?:/i.test(src)) throw e;
+        return abrir(src + (src.includes('?') ? '&' : '?') + 'cors=' + Date.now());
     });
 }
 
@@ -64,23 +71,18 @@ function desenharRecorte(ctx, img, sx, sy, sw, sh, dw, dh) {
 }
 
 // Recorte simples (sem remover fundo): fundo branco, JPEG.
-export function recortar(src, sx, sy, sw, sh, w, h) {
-    return new Promise((ok, erro) => {
-        const i = new Image();
-        i.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            const x = c.getContext('2d');
-            x.imageSmoothingEnabled = true;
-            x.imageSmoothingQuality = 'high';
-            x.fillStyle = '#fff';
-            x.fillRect(0, 0, w, h);
-            desenharRecorte(x, i, sx, sy, sw, sh, w, h);
-            ok(c.toDataURL('image/jpeg', 0.92).split(',')[1]);
-        };
-        i.onerror = () => erro('imagem');
-        i.src = src;
-    });
+export async function recortar(src, sx, sy, sw, sh, w, h) {
+    // Com CORS (carregar): a foto que já está no storage pode ser editada de novo sem o erro "Tainted canvas"
+    const i = await carregar(src);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, w, h);
+    desenharRecorte(x, i, sx, sy, sw, sh, w, h);
+    return c.toDataURL('image/jpeg', 0.92).split(',')[1];
 }
 
 // ---------------------------------------------------------------------------

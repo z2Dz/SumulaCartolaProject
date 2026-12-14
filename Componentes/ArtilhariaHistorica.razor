@@ -45,6 +45,7 @@
                     <option value="inativos">Só inativos</option>
                 </select>
             </div>
+            @PosicaoFiltro
 
             <div class="m-tabela @(Tela is null ? "sem-tela" : "")">
                 <div class="m-row m-head">
@@ -52,7 +53,7 @@
                     <span class="c-foto"></span>
                     <span class="c-nome">JOGADOR</span>
                     <span class="c-j ord @Ord("j")" title="Jogos (clique para ordenar)" @onclick='() => Ordenar("j")'>J</span>
-                    <span class="c-nota ord @Ord("nota")" title="Nota da temporada (clique para ordenar)" @onclick='() => Ordenar("nota")'>NOTA</span>
+                    <span class="c-nota ord @Ord("nota")" title="@TituloNota (clique para ordenar)" @onclick='() => Ordenar("nota")'>@(PorPosicao ? "N. POS" : "NOTA")</span>
                     <span class="c-forma" title="Últimos 5 jogos dele: V vitória, E empate, D derrota (o mais recente à direita)">ÚLT. 5</span>
                     <span class="c-g ord @Ord("col")" title="@ColunaAtual.Nome (clique para ordenar)" @onclick='() => Ordenar("col")'>@ColunaAtual.Curto</span>
                 </div>
@@ -61,7 +62,13 @@
                     {
                         <p class="hist-msg">Nenhum jogador encontrado.</p>
                     }
-                    @foreach (var l in tabela)
+                    @foreach (var secao in Secoes(tabela, porAtleta))
+                    {
+                    @if (secao.Titulo is not null)
+                    {
+                        <div class="m-grupo">@secao.Titulo <small>@secao.Linhas.Count</small></div>
+                    }
+                    @foreach (var l in secao.Linhas)
                     {
                         var r = ResumoDe(l, porAtleta);
                             var est = EstDe(l);
@@ -80,6 +87,7 @@
                         {
                             <div class="hist-ficha" @key="(l.JogadorId, 1)">@Ficha(FichaDe(l, r))</div>
                         }
+                    }
                     }
                 </div>
             </div>
@@ -139,6 +147,7 @@
                         <option value="inativos">Só inativos</option>
                     </select>
                 </div>
+                @PosicaoFiltro
 
                 <div class="hist-resumo">
                     <div><b>@totalGols.ToString("N0")</b><span>gols @(Aba == 0 ? "no histórico" : "em " + Aba)</span></div>
@@ -160,12 +169,18 @@
                         <span class="foto"></span>
                         <span class="nome">JOGADOR</span>
                         <span class="n ord @Ord("j")" title="Jogos (clique para ordenar)" @onclick='() => Ordenar("j")'>JOGOS</span>
-                        <span class="n ord @Ord("nota")" title="Nota da temporada (clique para ordenar)" @onclick='() => Ordenar("nota")'>NOTA</span>
+                        <span class="n ord @Ord("nota")" title="@TituloNota (clique para ordenar)" @onclick='() => Ordenar("nota")'>@(PorPosicao ? "NOTA POS." : "NOTA")</span>
                         <span class="n" title="Últimos 5 jogos dele: V vitória, E empate, D derrota (o mais recente à direita)">ÚLTIMOS 5</span>
                         <span class="gols ord @Ord("col")" title="@ColunaAtual.Nome (clique para ordenar)" @onclick='() => Ordenar("col")'>@ColunaAtual.Curto</span>
                     </div>
                     <ol class="hist-lista com-stats">
-                        @foreach (var l in tabela)
+                        @foreach (var secao in Secoes(tabela, porAtleta))
+                        {
+                        @if (secao.Titulo is not null)
+                        {
+                            <li class="hist-grupo" @key="secao.Titulo">@secao.Titulo <small>@secao.Linhas.Count</small></li>
+                        }
+                        @foreach (var l in secao.Linhas)
                         {
                             var r = ResumoDe(l, porAtleta);
                             var est = EstDe(l);
@@ -184,6 +199,7 @@
                             {
                                 <li class="hist-ficha" @key="(l.JogadorId, 1)">@Ficha(FichaDe(l, r))</li>
                             }
+                        }
                         }
                     </ol>
                     @if (Aba == 0 && outrosGeral > 0)
@@ -278,9 +294,9 @@
 
     RenderFragment Nota(AtletaEstatistica? est) => __builder =>
     {
-        if (est is not null && NotaDaTemporada.Do(Tela!, est) is double n)
+        if (NotaDe(est) is double n)
         {
-            <span class="nota-t @NotaDaTemporada.Faixa(n)" title="Nota da temporada: média dos jogos, começando em 6,0 e somando os lances">@n.ToString("0.0", PtBr)</span>
+            <span class="nota-t @NotaDaTemporada.Faixa(n)" title="@TituloNota">@n.ToString("0.0", PtBr)</span>
         }
         else
         {
@@ -447,6 +463,78 @@
 
     List<LinhaRanking> Linhas => Ranking(true);
 
+    // ---- O filtro de posição (só com as súmulas: a posição e a nota vêm delas) ----
+    // "" = todas, com a nota da temporada; "sep" = todas, separadas por posição; uma sigla = só essa posição.
+    // Com posição, a NOTA vira a nota NA POSIÇÃO (NotaDaTemporada.NaPosicao: comparado só com quem tem a
+    // mesma posição principal, com os pesos dela e, na defesa, os gols sofridos) e a lista ordena por ela.
+    static readonly (string Chave, string Nome)[] FiltrosDePosicao =
+        [("", "Todas"), ("sep", "Por posição"), ("GOL", "Goleiros"), ("ZAG", "Zagueiros"), ("LAT", "Laterais"), ("MEI", "Meias"), ("ATA", "Atacantes")];
+    string posFiltro = "";
+    bool PorPosicao => posFiltro != "";
+    string TituloNota => PorPosicao
+        ? "Nota na posição: comparado só com quem tem a mesma posição principal, com os pesos dela (na defesa, conta também os gols sofridos)"
+        : "Nota da temporada: comparada com a pelada inteira";
+
+    void EscolherPosicao(string chave)
+    {
+        if (chave == posFiltro) return;
+        posFiltro = chave;
+        if (chave == "") { ordem = "col"; ordemDesc = true; }
+        else { ordem = "nota"; ordemDesc = true; }
+    }
+
+    RenderFragment PosicaoFiltro => __builder =>
+    {
+        if (Tela is null) return;
+        <div class="pos-filtro" role="group" aria-label="Filtrar por posição">
+            @foreach (var (chave, nome) in FiltrosDePosicao)
+            {
+                var k = chave;
+                <button type="button" class="@(posFiltro == k ? "on" : "")" aria-pressed="@(posFiltro == k)" @onclick="() => EscolherPosicao(k)">@nome</button>
+            }
+        </div>
+        @if (PorPosicao)
+        {
+            <p class="pos-filtro-nota">Nota na posição: cada um comparado só com quem tem a mesma posição principal.</p>
+        }
+    };
+
+    static string? PosicaoDe(AtletaEstatistica? est)
+    {
+        var s = PosicoesAtleta.Sigla(est?.Posicoes.FirstOrDefault());
+        return NotaDaTemporada.PesosDaPosicao.ContainsKey(s) ? s : null;
+    }
+
+    double? NotaDe(AtletaEstatistica? est)
+    {
+        if (est is null || Tela is null) return null;
+        if (PorPosicao && PosicaoDe(est) is string p) return NotaDaTemporada.NaPosicao(Tela, est, p);
+        return NotaDaTemporada.Do(Tela, est);
+    }
+
+    sealed record Secao(string? Titulo, List<LinhaRanking> Linhas);
+
+    // "Por posição": a lista em blocos (goleiros, zagueiros, laterais, meias, atacantes, sem posição), cada um com a
+    // sua colocação. Nos outros filtros, um bloco só, sem título
+    List<Secao> Secoes(List<LinhaRanking> tabela, Dictionary<Guid, ResumoTemporada> porAtleta)
+    {
+        if (posFiltro != "sep") return [new Secao(null, tabela)];
+        var secoes = new List<Secao>();
+        var titulos = FiltrosDePosicao.Skip(2).Select(f => ((string?)f.Chave, f.Nome)).Append((null, "Sem posição"));
+        foreach (var (sigla, nome) in titulos)
+        {
+            var doGrupo = tabela.Where(l => PosicaoDe(EstDe(l)) == sigla).ToList();
+            if (doGrupo.Count == 0) continue;
+            var valores = doGrupo.Select(l => ValorOrdem(l, ResumoDe(l, porAtleta))).ToList();
+            var linhas = doGrupo.Select((l, i) => l with
+            {
+                Posicao = 1 + valores.Count(v => v is not null && (valores[i] is null || (ordemDesc ? v > valores[i] : v < valores[i])))
+            }).ToList();
+            secoes.Add(new Secao(nome, linhas));
+        }
+        return secoes;
+    }
+
     // ---- Ordenação da tabela (só na temporada atual, onde existem as estatísticas) ----
     // Primeiro clique em uma coluna ordena do maior para o menor; clicar de novo inverte.
     string ordem = "col";   // "col" = a última coluna (a da seleção), "j" = jogos, "nota" = nota
@@ -467,7 +555,7 @@
         return ordem switch
         {
             "j" => JogosDe(r, est),
-            "nota" => est is null ? null : NotaDaTemporada.Do(Tela!, est),
+            "nota" => NotaDe(est),
             _ => ValorColuna(l, r, est)
         };
     }
@@ -522,6 +610,9 @@
             var q = basico.Where(x => x.G > 0 || Participou(x.J) || (ativosSemGol && JogaNaPelada(x.J)));
             if (aplicarFiltros && filtro == "ativos") q = q.Where(x => JogaNaPelada(x.J));
             if (aplicarFiltros && filtro == "inativos") q = q.Where(x => !JogaNaPelada(x.J));
+            // Uma posição: só quem tem ela como principal (precisa das súmulas: a posição vem do cadastro do atleta)
+            if (aplicarFiltros && posFiltro is not ("" or "sep"))
+                q = q.Where(x => x.J.AtletaId is Guid id && PosicaoDe(Tela?.Atletas.FirstOrDefault(a => a.AtletaId == id)) == posFiltro);
             if (aplicarFiltros && !string.IsNullOrWhiteSpace(busca))
                 q = q.Where(x => x.J.Nome.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -668,6 +759,14 @@
     @@media (min-width: 900px) {
         .sem-tela .hist-cab, .sem-tela .hist-lista.com-stats li { grid-template-columns: 2.5rem 2.2rem minmax(0, 1fr) 4.2rem 4.2rem; }
     }
+    .pos-filtro { display: flex; gap: .35rem; overflow-x: auto; scrollbar-width: none; margin: 0 0 .6rem; }
+    .pos-filtro::-webkit-scrollbar { display: none; }
+    .pos-filtro button { flex: none; padding: .35rem .8rem; border-radius: 999px; border: 1px solid rgba(80,200,180,.35); background: rgba(10,25,25,.6); color: inherit; font-weight: 600; font-size: .82rem; cursor: pointer; }
+    .pos-filtro button.on { background: #1fa37a; border-color: #1fa37a; color: #fff; }
+    .pos-filtro-nota { margin: -.3rem 0 .6rem; font-size: .75rem; opacity: .7; }
+    .hist-lista li.hist-grupo, .m-grupo { display: flex; align-items: baseline; gap: .4rem; padding: .7rem .3rem .2rem; border: 0; background: none; font-weight: 800; font-size: .85rem; letter-spacing: .05em; text-transform: uppercase; color: var(--acento); }
+    .hist-lista li.hist-grupo small, .m-grupo small { font-weight: 600; opacity: .7; color: inherit; }
+    .hist-lista.com-stats li.hist-grupo { display: flex; }
     .ord { cursor: pointer; user-select: none; }
     .ord:hover { text-decoration: underline; }
     .hist-cab .ord.on, .m-head .ord.on { color: #3ee0a8; }

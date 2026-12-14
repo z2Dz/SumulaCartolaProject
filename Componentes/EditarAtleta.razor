@@ -15,15 +15,31 @@
             <label class="adm-rotulo" for="editar-nome">Nome</label>
             <input id="editar-nome" class="adm-campo" @bind="nome" @bind:event="oninput" maxlength="40" autocomplete="off" />
 
+            @* As posições em ordem: a principal é a do atleta em todo o app (a carta, a silhueta, o Top 5 por posição
+               da retrospectiva); a secundária e a terciária completam o Top 5 quando falta gente numa posição *@
             <span class="adm-rotulo">Posições que joga</span>
-            <div class="adm-chips">
-                @foreach (var (sigla, rotulo) in PosicoesAtleta.Todas)
+            <div class="adm-posicoes-ordem">
+                @for (var k = 0; k < NomesDaOrdem.Length; k++)
                 {
-                    var s = sigla;
-                    <button type="button" class="adm-chip @(posicoes.Contains(s) ? "on" : "")" aria-pressed="@posicoes.Contains(s)"
-                            @onclick="() => Alternar(s)">@sigla <small>@rotulo</small></button>
+                    var n = k;
+                    <label>
+                        <small>@NomesDaOrdem[n]</small>
+                        <select class="adm-campo" value="@(ordem[n] ?? "")" @onchange="e => Escolher(n, e.Value?.ToString())"
+                                aria-label="@($"Posição {NomesDaOrdem[n].ToLowerInvariant()}")" disabled="@(n > 0 && ordem[n - 1] is null)">
+                            <option value="">@(n == 0 ? "Escolha" : "Nenhuma")</option>
+                            @foreach (var (sigla, rotulo) in PosicoesAtleta.Todas)
+                            {
+                                var usada = Array.IndexOf(ordem, sigla) is var i && i >= 0 && i != n;
+                                <option value="@sigla" disabled="@usada">@sigla · @rotulo</option>
+                            }
+                        </select>
+                    </label>
                 }
             </div>
+            @if (posicoesAntigas.Count > NomesDaOrdem.Length)
+            {
+                <p class="suave adm-dica">Este atleta tinha @posicoesAntigas.Count posições (@string.Join(", ", posicoesAntigas)). Ao salvar, ficam só as escolhidas acima.</p>
+            }
 
             @if (posicoes.Contains("TEC"))
             {
@@ -95,7 +111,11 @@
     [Parameter] public EventCallback OnFechar { get; set; }
 
     private string nome = "";
-    private HashSet<string> posicoes = new();
+    // Principal, secundária e terciária (null = nenhuma). posicoes: as escolhidas, em ordem
+    private static readonly string[] NomesDaOrdem = ["Principal", "Secundária", "Terciária"];
+    private readonly string?[] ordem = new string?[3];
+    private List<string> posicoesAntigas = new();
+    private List<string> posicoes => ordem.Where(p => p is not null).Select(p => p!).ToList();
     private byte[]? fotoBytes;
     private string? erro;
     private bool removerFoto, salvando, ativo = true;
@@ -142,7 +162,8 @@
     {
         if (Atleta is null) { ativo = false; return; }   // atleta novo começa fora do mercado
         nome = Atleta.Nome;
-        posicoes = new HashSet<string>(Atleta.Posicoes);
+        posicoesAntigas = Atleta.Posicoes.Select(PosicoesAtleta.Sigla).Where(s => s != "").Distinct().ToList();
+        for (var k = 0; k < ordem.Length && k < posicoesAntigas.Count; k++) ordem[k] = posicoesAntigas[k];
         ativo = Atleta.Ativo;
         if (posicoes.Contains("TEC"))
         {
@@ -153,27 +174,34 @@
 
     private Task Fechar() => OnFechar.InvokeAsync();
 
-    private void Alternar(string sigla)
+    // Escolher "Nenhuma" numa posição tira também as de baixo (não fica terciária sem secundária)
+    private void Escolher(int n, string? sigla)
     {
-        if (!posicoes.Remove(sigla)) posicoes.Add(sigla);
+        ordem[n] = string.IsNullOrEmpty(sigla) ? null : sigla;
+        if (ordem[n] is null) for (var k = n + 1; k < ordem.Length; k++) ordem[k] = null;
+        for (var k = 0; k < ordem.Length; k++) if (k != n && ordem[k] == ordem[n]) ordem[k] = null;
     }
 
     private async Task Salvar()
     {
         erro = null;
         if (string.IsNullOrWhiteSpace(nome)) { erro = "Informe o nome do atleta."; return; }
-        if (posicoes.Count == 0) { erro = "Escolha ao menos uma posição."; return; }
+        if (posicoes.Count == 0) { erro = "Escolha a posição principal."; return; }
 
         salvando = true;
         try
         {
             string? url = fotoBytes is null ? (removerFoto ? null : silhuetaNova) : await Servico.EnviarFotoAsync(fotoBytes);
-            var ordenadas = PosicoesAtleta.Todas.Select(p => p.Sigla).Where(posicoes.Contains).ToList();
+            var ordenadas = posicoes;
 
             var resultado = Atleta is null
                 ? await Servico.RegistrarAtletaAsync(nome.Trim(), ordenadas, url, ativo)
                 : await Servico.EditarAtletaAsync(Atleta.Id, nome.Trim(), ordenadas, url, removerFoto && url is null,
                                                   MostrarAtivo ? ativo : null);
+            // A ordem (principal primeiro): o banco guarda em ordem alfabética, então grava a ordem depois
+            if (!resultado.Posicoes.SequenceEqual(ordenadas))
+                resultado.Posicoes = await Servico.OrdenarPosicoesAsync(resultado.Id, ordenadas);
+            posicoesAntigas = resultado.Posicoes.ToList();
             // time do técnico: deixou de ser técnico = sem time
             var timeFinal = posicoes.Contains("TEC") ? timeTecnico : null;
             if (timeFinal != timeTecnicoOriginal)

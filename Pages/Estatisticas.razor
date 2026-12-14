@@ -3,6 +3,7 @@
 @using System.Globalization
 @inject ServicoEstatisticas Servico
 @inject ServicoHistorico Historico
+@inject ServicoTemporada ServicoTemp
 @inject AuthenticationStateProvider Autenticacao
 @inject NavigationManager Nav
 @inject ServicoVotacao Votacao
@@ -31,13 +32,37 @@
                 <h3>Resumos @(retroAno?.ToString() ?? "geral")</h3>
                 <button type="button" class="adm-icone" @onclick="FecharRetroAsync" aria-label="Fechar">✕</button>
             </div>
-            <div class="retro-modos" role="tablist" aria-label="Que resumo">
-                @foreach (var (modo, texto) in ModosDeResumo)
-                {
-                    <button type="button" role="tab" aria-selected="@(retroModo == modo)" class="@(retroModo == modo ? "on" : "")"
-                            disabled="@retroCarregando" @onclick="() => TrocarModoAsync(modo)">@texto</button>
-                }
+            <div class="retro-modos-linha">
+                <div class="retro-modos" role="tablist" aria-label="Que resumo">
+                    @foreach (var (modo, texto) in ModosDeResumo)
+                    {
+                        <button type="button" role="tab" aria-selected="@(retroModo == modo)" class="@(retroModo == modo ? "on" : "")"
+                                disabled="@retroCarregando" @onclick="() => TrocarModoAsync(modo)">@texto</button>
+                    }
+                </div>
+                <button type="button" class="ficha-ajuda @(retroAjuda ? "on" : "")" aria-haspopup="dialog"
+                        title="O que cada imagem mostra" aria-label="O que cada imagem desta aba mostra" @onclick="() => retroAjuda = true">?</button>
             </div>
+            @if (retroAjuda)
+            {
+                @* O "?" abre por cima dos resumos: o que cada imagem da aba mostra *@
+                <div class="retro-ajuda-fundo" @onclick="() => retroAjuda = false" @onclick:stopPropagation="true">
+                    <div class="retro-ajuda-janela" role="dialog" aria-modal="true" aria-label="O que cada imagem mostra" @onclick:stopPropagation="true">
+                        <div class="previa-topo">
+                            <h3>@TituloDaAjuda</h3>
+                            <button type="button" class="adm-icone" @onclick="() => retroAjuda = false" aria-label="Fechar">✕</button>
+                        </div>
+                        <dl class="retro-ajuda">
+                            @foreach (var item in AjudaDaAba)
+                            {
+                                <dt>@item.Imagem</dt>
+                                <dd>@item.Explicacao</dd>
+                            }
+                        </dl>
+                        <button type="button" class="botao" @onclick="() => retroAjuda = false">Entendi</button>
+                    </div>
+                </div>
+            }
             @if (retroModo == ModoResumo.Mes && retroMeses.Count > 0)
             {
                 <select class="retro-mes" aria-label="O mês" value="@retroMes" disabled="@retroCarregando" @onchange="TrocarMesAsync">
@@ -55,8 +80,75 @@
             {
                 <p class="erro" role="alert">@retroErro</p>
             }
+            else if (retroModo == ModoResumo.Video)
+            {
+                @* O vídeo da corrida da artilharia: as barras dos 10 primeiros jogo a jogo, com música e apitos (gravado aqui no aparelho) *@
+                <section class="retro-video">
+                    @if (videoUrl is null)
+                    {
+                        <div class="retro-video-opcao">
+                            <h4>Retrospectiva @(retroAno?.ToString() ?? "")</h4>
+                            <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque, a melhor sequência, o rei do clássico, o jogo histórico, a seleção do ano e o encerramento.</p>
+                            <button type="button" class="botao" disabled="@(videoGravando || videoRetro is null)" @onclick="GravarRetrospectivaAsync">@(videoGravando && videoGravandoRetro ? "Gravando…" : "Gerar a retrospectiva")</button>
+                        </div>
+                        <div class="retro-video-opcao">
+                            <h4>Corrida da artilharia @(retroAno?.ToString() ?? "")</h4>
+                            <p class="suave">Os gols somados jogo a jogo, com os 10 primeiros trocando de lugar (@VideoDuracao).</p>
+                            <button type="button" class="botao-sec" disabled="@videoGravando" @onclick="GravarVideoAsync">@(videoGravando && !videoGravandoRetro ? "Gravando…" : "Gerar a corrida")</button>
+                        </div>
+                        <p class="suave">Os dois começam com o apito inicial, têm música e terminam com o apito final. A gravação leva o tempo do vídeo: deixe esta tela aberta até terminar.</p>
+                        <span class="suave" @ref="videoProgresso"></span>
+                    }
+                    else
+                    {
+                        <h4>@videoTitulo</h4>
+                        <video class="retro-video-previa" src="@videoUrl" controls playsinline></video>
+                        <div class="compartilhar-botoes">
+                            <button type="button" class="botao" @onclick="() => EnviarVideoAsync(false)">Enviar vídeo</button>
+                            <button type="button" class="botao-sec" @onclick="() => EnviarVideoAsync(true)">Salvar vídeo</button>
+                        </div>
+                        <button type="button" class="botao-sec retro-voltar" @onclick="() => { videoUrl = null; videoAviso = null; }">Gravar outro vídeo</button>
+                    }
+                    @if (videoAviso is not null)
+                    {
+                        <p class="compartilhar-aviso" role="status">@videoAviso</p>
+                    }
+                </section>
+            }
+            else if (retroModo == ModoResumo.Cartinhas && retroEscolhendo)
+            {
+                var lista = (retroTelaCartinha?.Atletas ?? new()).Where(a => a.Jogos > 0)
+                    .Where(a => string.IsNullOrWhiteSpace(retroBusca) || a.Nome.Contains(retroBusca.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(a => a.Jogos).ThenBy(a => a.Nome).ToList();
+                <input class="retro-busca" type="search" placeholder="Buscar atleta" aria-label="Buscar atleta" @bind="retroBusca" @bind:event="oninput" />
+                <ul class="retro-atletas">
+                    @foreach (var a in lista)
+                    {
+                        var id = a.AtletaId;
+                        var marcado = retroCartinhaIds.Contains(id);
+                        <li>
+                            <label class="@(marcado ? "on" : "")">
+                                <input type="checkbox" checked="@marcado" @onchange="() => { if (!retroCartinhaIds.Remove(id)) retroCartinhaIds.Add(id); }" />
+                                <span>@a.Nome</span>
+                                <small class="suave">@a.Jogos @(a.Jogos == 1 ? "jogo" : "jogos")</small>
+                            </label>
+                        </li>
+                    }
+                </ul>
+                <div class="compartilhar-botoes">
+                    <button type="button" class="botao" disabled="@(retroCartinhaIds.Count == 0)" @onclick="GerarCartinhasAsync">Gerar (@retroCartinhaIds.Count)</button>
+                    @if (retroCartinhaIds.Count > 0)
+                    {
+                        <button type="button" class="botao-sec" @onclick="() => retroCartinhaIds.Clear()">Limpar</button>
+                    }
+                </div>
+            }
             else
             {
+                @if (retroModo == ModoResumo.Cartinhas)
+                {
+                    <button type="button" class="botao-sec retro-voltar" @onclick="() => retroEscolhendo = true">‹ Escolher outros atletas</button>
+                }
                 <div class="lote-topo">
                     <span class="suave">@retroMarcadas.Count de @retroUrls.Count imagens escolhidas</span>
                     @if (retroMarcadas.Count < retroUrls.Count)
@@ -165,11 +257,11 @@
             <h3>Nota da temporada (de 5 a 10)</h3>
             <p>A nota é <b>mista</b> e <b>comparada com o resto da pelada</b>. Cada lance tem um peso (lista abaixo) e a soma de (lance × peso) é usada de dois jeitos:</p>
             <ol>
-                <li><b>Desempenho por jogo (@((NotaDaTemporada.PesoDesempenho * 100).ToString("0"))%):</b> a soma dividida pelos jogos dele. Para quem jogou pouco não ficar com nota extrema, entram @NotaDaTemporada.JogosNeutros jogos "neutros" com a média da pelada. Esse número vira a posição dele no grupo: o melhor da pelada vale 1, o pior vale 0.</li>
+                <li><b>Desempenho por jogo (@((NotaDaTemporada.PesoDesempenho * 100).ToString("0"))%):</b> a soma dividida pelos jogos dele. Para quem jogou pouco não ficar com nota alta ou baixa demais, entram jogos "neutros" com a média da pelada: metade da média de jogos do período (no mínimo @NotaDaTemporada.MinimoDeJogosNeutros@(tela is null ? "" : $"; agora, {NotaDaTemporada.JogosNeutros(tela)}")). Assim quem jogou pouco fica perto da média até mostrar o contrário, e quem jogou muito quase não muda. Esse número vira a posição dele no grupo, de 0 a 1, com um "atleta médio" a mais em cima e embaixo: o melhor fica perto de 1 e o pior perto de 0. Em grupo pequeno isso evita o tudo ou nada (com 2 goleiros, 0,67 e 0,33 em vez de 1 e 0).</li>
                 <li><b>Temporada (@(((1 - NotaDaTemporada.PesoDesempenho) * 100).ToString("0"))%):</b> a soma do ano inteiro, comparada com o maior da pelada (o maior vale 1). Aqui conta quem fez mais no ano, como o artilheiro.</li>
             </ol>
             <p class="est-regras-formula">nota = @NotaDaTemporada.Base.ToString("0", PtBr) + 5 × (@NotaDaTemporada.PesoDesempenho.ToString("0.0", PtBr) × desempenho + @((1 - NotaDaTemporada.PesoDesempenho).ToString("0.0", PtBr)) × temporada)</p>
-            <p><b>Exemplos:</b> o melhor por jogo da pelada (desempenho 1) que também tem o maior total do ano (temporada 1) fica com 10,0. Quem está no meio da pelada por jogo (0,5) e fez metade do maior total (0,5) fica com 7,5. O último por jogo e sem nada no ano fica com 5,0.</p>
+            <p><b>Exemplos:</b> o melhor por jogo da pelada (desempenho perto de 1) que também tem o maior total do ano (temporada 1) fica perto de 10,0. Quem está no meio da pelada por jogo (0,5) e fez metade do maior total (0,5) fica com 7,5. O último por jogo e sem nada no ano fica perto de 5,0.</p>
             <p>Todos os lances dividem por todos os jogos do período: passes, chutes, desarmes e defesas (que só existem nas súmulas lance a lance do app) valem na proporção dos jogos marcados no app. Presença e vitórias não entram.</p>
             <ul class="est-regras-pesos">
                 @foreach (var p in NotaDaTemporada.Pesos.OrderByDescending(x => x.Value))
@@ -181,6 +273,18 @@
                 <span class="nota-t n9">9+</span> <span class="nota-t n8">8+</span> <span class="nota-t n7">7+</span>
                 <span class="nota-t n65">6,5+</span> <span class="nota-t n6">6+</span> <span class="nota-t n5">&lt;6</span>
             </p>
+
+            <h3>Nota na posição (filtro de posição)</h3>
+            <p>Com uma posição escolhida nos botões acima da lista (ou em "Por posição"), a coluna mostra a <b>nota na posição</b>: cada atleta é comparado só com quem tem a mesma <b>posição principal</b> (Admin › Editar atleta), e os lances valem o peso daquela posição. Assim o melhor zagueiro chega perto de 10 como o melhor atacante.</p>
+            <ul>
+                @foreach (var (sigla, pesos) in NotaDaTemporada.PesosDaPosicao)
+                {
+                    <li><b>@PosicoesAtleta.Todas.First(p => p.Sigla == sigla).Nome:</b> @string.Join(" · ", pesos.Where(x => x.Value > 0).OrderByDescending(x => x.Value).Select(x => $"{LancesSumula.Nome(x.Key).ToLowerInvariant()} +{x.Value.ToString("0.0#", PtBr)}"))</li>
+                }
+            </ul>
+            <p class="est-regras-formula">ataque e meio: 5 + 5 × (0,6 × desempenho + 0,4 × temporada)</p>
+            <p class="est-regras-formula">goleiro, zagueiro e lateral: 5 + 5 × (0,4 × desempenho + 0,25 × temporada + 0,35 × gols sofridos)</p>
+            <p>Gols sofridos: os gols que o time dele sofreu por jogo com ele em campo, comparados com os da mesma posição (menos = melhor). Os erros e cartões descontam como na nota da temporada.</p>
 
             <h3>Radar da ficha (de 0 a 100)</h3>
             <p>Cinco notas que saem só dos lances, também como média por jogo (mesma regra dos jogos que contam). Cada atributo tem uma régua: fazer a régua por jogo vale 100, e a nota é 100 × raiz(o dele ÷ a régua). Presença e vitórias não entram.</p>
@@ -199,6 +303,14 @@
                 <li><b>º da pelada:</b> a posição dele entre todos nesse número. Aproveitamento só disputa com 10 jogos ou mais; média de gols, com 5.</li>
             </ul>
         </section>
+    }
+
+    @if (logado && tela?.ErroPapel is { } erroPapel)
+    {
+        <div class="erro" role="alert">
+            As súmulas de papel não carregaram, então os números estão só com os jogos do app. Motivo: @erroPapel
+            <button type="button" class="botao-sec" @onclick="Carregar">Tentar de novo</button>
+        </div>
     }
 
     @if (aba == Aba.Atletas)
@@ -409,9 +521,113 @@
     private ElementReference retroTrilho, retroBolinhas;
     private int? retroAno;
 
-    private enum ModoResumo { Jogo, Mes, Temporada, Listas }
+    private enum ModoResumo { Jogo, Mes, Temporada, Listas, Cartinhas, Video }
     private static readonly (ModoResumo, string)[] ModosDeResumo =
-        [(ModoResumo.Jogo, "Último jogo"), (ModoResumo.Mes, "Mês"), (ModoResumo.Temporada, "Temporada"), (ModoResumo.Listas, "Listas")];
+        [(ModoResumo.Jogo, "Último jogo"), (ModoResumo.Mes, "Mês"), (ModoResumo.Temporada, "Temporada"), (ModoResumo.Listas, "Listas"),
+         (ModoResumo.Cartinhas, "Cartinhas"), (ModoResumo.Video, "Vídeo")];
+    private string TituloDaAjuda => "O que tem em " + ModosDeResumo.First(m => m.Item1 == retroModo).Item2;
+    private bool retroAjuda;
+    private IReadOnlyList<AjudaDosResumos.Item> AjudaDaAba => retroModo switch
+    {
+        ModoResumo.Jogo => AjudaDosResumos.UltimoJogo,
+        ModoResumo.Mes => AjudaDosResumos.Mes,
+        ModoResumo.Temporada => AjudaDosResumos.Temporada,
+        ModoResumo.Listas => AjudaDosResumos.Listas,
+        ModoResumo.Video => AjudaDosResumos.Video,
+        _ => AjudaDosResumos.Cartinhas,
+    };
+
+    // Cartinhas: os atletas escolhidos (a cartinha da temporada de cada um)
+    private bool retroEscolhendo = true;
+    private string? retroBusca;
+    private readonly HashSet<Guid> retroCartinhaIds = new();
+    private TelaEstatisticas? retroTelaCartinha;
+
+    // O vídeo da corrida da artilharia (aba Vídeo)
+    private TelaEstatisticas? retroTelaTemporada;
+    // A duração do vídeo: 2 s de abertura, 0,8 s por jogo e 4 s de fim (as mesmas contas de gravarCorrida, cartao.js)
+    private string VideoDuracao
+    {
+        get
+        {
+            var passos = retroTelaTemporada is null ? 0 : MontarCorrida.Da(retroTelaTemporada, retroAno)?.Passos.Count ?? 0;
+            var segundos = (int)Math.Ceiling(2 + Math.Max(0, passos - 1) * 0.8 + 4);
+            return segundos < 60 ? $"uns {segundos} segundos" : $"uns {segundos / 60} min e {segundos % 60:00} s";
+        }
+    }
+    private string? videoUrl, videoAviso, videoTitulo;
+    private bool videoGravando, videoGravandoRetro;
+    private VideoDaRetrospectiva? videoRetro;
+    // A duração do vídeo da retrospectiva (as contas de gravarRetrospectiva, cartao.js): abertura de 3,4 s, cada cena
+    // com um número inteiro de compassos (1,94 s) e 4 s de encerramento
+    private string VideoRetroDuracao
+    {
+        get
+        {
+            const double compasso = 4 * 60.0 / 124;
+            var segundos = 1.45 + compasso + 4;
+            foreach (var cena in videoRetro?.Cenas ?? new())
+                segundos += compasso * (cena.Chave switch
+                {
+                    "corrida" => Math.Clamp((int)Math.Ceiling((2.5 + (videoRetro!.Corrida?.Passos.Count ?? 0) * 0.25) / compasso), 4, 8),
+                    "capa" or "craque" or "ataque" or "melhor-sequencia" or "selecao" => 3,
+                    _ => 2,
+                });
+            var s = (int)Math.Round(segundos);
+            return s < 60 ? $"{s} segundos" : $"{s / 60} min e {s % 60:00} s";
+        }
+    }
+
+    private async Task GravarRetrospectivaAsync()
+    {
+        if (videoGravando || videoRetro is null) return;
+        videoGravando = true;
+        videoGravandoRetro = true;
+        videoAviso = null;
+        StateHasChanged();
+        try
+        {
+            retroModulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
+            videoUrl = await retroModulo.InvokeAsync<string?>("gravarRetrospectiva", TimeSpan.FromMinutes(5), videoRetro, videoProgresso);
+            if (videoUrl is null) videoAviso = "Este aparelho não consegue gravar vídeo. Tente no Chrome do computador ou do Android.";
+            else videoTitulo = $"Retrospectiva {videoRetro.Periodo}";
+        }
+        catch (Exception) { videoAviso = "Não foi possível gravar o vídeo neste aparelho."; }
+        finally { videoGravando = false; videoGravandoRetro = false; }
+    }
+    private ElementReference videoProgresso;
+
+    private async Task GravarVideoAsync()
+    {
+        if (videoGravando || retroTelaTemporada is null) return;
+        var dados = MontarCorrida.Da(retroTelaTemporada, retroAno);
+        if (dados is null) { videoAviso = "Não há gols nesse período para a corrida."; return; }
+        videoGravando = true;
+        videoAviso = null;
+        StateHasChanged();
+        try
+        {
+            retroModulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
+            videoUrl = await retroModulo.InvokeAsync<string?>("gravarCorrida", TimeSpan.FromMinutes(5), dados, videoProgresso);
+            if (videoUrl is null) videoAviso = "Este aparelho não consegue gravar vídeo. Tente no Chrome do computador ou do Android.";
+            else videoTitulo = $"Corrida da artilharia {retroAno?.ToString() ?? ""}".TrimEnd();
+        }
+        catch (Exception) { videoAviso = "Não foi possível gravar o vídeo neste aparelho."; }
+        finally { videoGravando = false; }
+    }
+
+    private async Task EnviarVideoAsync(bool baixar)
+    {
+        if (retroModulo is null) return;
+        var resultado = await retroModulo.InvokeAsync<string>("enviarVideo", baixar);
+        videoAviso = resultado == "baixado" ? "O vídeo foi baixado." : resultado == "compartilhado" ? "Enviado!" : null;
+    }
+
+    private async Task GerarCartinhasAsync()
+    {
+        retroEscolhendo = false;
+        await GerarRetroAsync();
+    }
     private ModoResumo retroModo = ModoResumo.Jogo;
     private List<int> retroMeses = new();
     private int retroMes, retroAnoMes;
@@ -483,10 +699,37 @@
             }
             else if (retroModo == ModoResumo.Listas)
             {
-                // A artilharia e os cartões completos do período escolhido
-                retroImagens = CalculoDaRetrospectiva.MontarListas(tela, retroAno);
+                // As listas completas do período escolhido. Os cartões saem do resumo da temporada (todas as súmulas
+                // do ano, como a coluna de cartões da tela de Gols); se ele falhar, das súmulas da tela
+                List<ResumoTemporada>? resumoDoAno = null;
+                if (retroAno is { } anoDoResumo)
+                    try { resumoDoAno = await ServicoTemp.ResumoAsync(anoDoResumo); } catch { }
+                retroImagens = CalculoDaRetrospectiva.MontarListas(tela, retroAno, resumoDoAno);
                 var periodo = retroAno?.ToString() ?? "Geral";
-                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, $"Listas · {periodo}", $"listas-{periodo.ToLowerInvariant()}");
+                // A data em que foi gerada no topo ("Listas · 14/12/2026"); de outro ano ou do Geral, o período junto
+                var hoje = DateTime.Now;
+                var pilula = retroAno == hoje.Year ? $"Listas · {hoje:dd/MM/yyyy}" : $"Listas · {periodo} · gerada em {hoje:dd/MM/yyyy}";
+                cartoes = CalculoDaRetrospectiva.Cartoes(retroImagens, pilula, $"listas-{periodo.ToLowerInvariant()}");
+            }
+            else if (retroModo == ModoResumo.Video)
+            {
+                // O vídeo não tem imagens para desenhar: guarda a tela do ano para a corrida e monta as cenas da retrospectiva
+                if (!ReferenceEquals(retroTelaTemporada, tela)) { videoUrl = null; videoAviso = null; }
+                retroTelaTemporada = tela;
+                var imagensDoVideo = CalculoDaRetrospectiva.Montar(tela, retroAno, await Servico.CarregarAsync(null), premios,
+                    quadro is null ? null : quadro.De, null);
+                videoRetro = MontarVideoDaRetrospectiva.Da(tela, retroAno, imagensDoVideo);
+                return;
+            }
+            else if (retroModo == ModoResumo.Cartinhas)
+            {
+                // A cartinha de cada atleta escolhido (a mesma do Compartilhar da ficha), com os números do período escolhido
+                retroTelaCartinha = tela;
+                if (retroEscolhendo || retroCartinhaIds.Count == 0) { retroEscolhendo = true; return; }
+                var periodo = retroAno?.ToString() ?? "todos os anos";
+                var escolhidos = tela.Atletas.Where(a => retroCartinhaIds.Contains(a.AtletaId)).OrderBy(a => a.Nome).ToList();
+                cartoes = escolhidos.Select(a => CartoesDoApp.DoAtleta(a, periodo, tela)).ToList();
+                retroImagens = escolhidos.Select(a => new ImagemRetro("cartinha", a.Nome, "", "", new())).ToList();
             }
             else
             {

@@ -1,0 +1,157 @@
+diff --git a/Componentes/BotaoCompartilhar.razor b/Componentes/BotaoCompartilhar.razor
+index 70be855..9e010fa 100644
+--- a/Componentes/BotaoCompartilhar.razor
++++ b/Componentes/BotaoCompartilhar.razor
+@@ -35,6 +35,11 @@
+     }
+ </button>
+ 
++@* As janelas são desenhadas no fim da página (SectionOutlet "janelas" no MainLayout), fora de qualquer
++   container que role ou tenha transform: dentro deles o celular (Safari) prendia a janela atrás da lista. *@
++@if ((menuAberto && Opcoes is not null) || previa is not null)
++{
++<SectionContent SectionName="janelas">
+ @if (menuAberto && Opcoes is not null)
+ {
+     <div class="previa-fundo" @onclick="() => menuAberto = false">
+@@ -59,11 +64,6 @@
+     </div>
+ }
+ 
+-@if (erro is not null)
+-{
+-    <p class="erro compartilhar-erro" role="alert">@erro</p>
+-}
+-
+ @if (previa is not null)
+ {
+     <div class="previa-fundo" @onclick="FecharAsync">
+@@ -107,6 +107,13 @@
+         </div>
+     </div>
+ }
++</SectionContent>
++}
++
++@if (erro is not null)
++{
++    <p class="erro compartilhar-erro" role="alert">@erro</p>
++}
+ 
+ @code {
+     /// <summary>Monta o cartão com o que a tela mostra agora (null = nada para compartilhar).</summary>
+@@ -210,6 +217,8 @@
+     {
+         if (!ligar || modulo is null) return;
+         ligar = false;
++        // a prévia é desenhada no SectionOutlet do layout: espera o trilho existir antes de ligar o carrossel
++        for (var i = 0; i < 20 && string.IsNullOrEmpty(trilho.Id); i++) await Task.Delay(25);
+         await modulo.InvokeVoidAsync("ligarCarrossel", trilho, bolinhas);
+     }
+ 
+diff --git a/Layout/MainLayout.razor b/Layout/MainLayout.razor
+index 68b4b3d..4cd9037 100644
+--- a/Layout/MainLayout.razor
++++ b/Layout/MainLayout.razor
+@@ -97,6 +97,8 @@
+ <TutorialInicial />
+ <InstalarApp @ref="instalarApp" DisponivelMudou="AoMudarInstalavel" />
+ <ZoomFotoHost />
++@* Janelas que precisam ficar por cima de tudo (BotaoCompartilhar): ficam aqui, fora dos containers da página *@
++<SectionOutlet SectionName="janelas" />
+ 
+ @code {
+     private int Torc => Torcidas.Cache?.Torcida ?? Torcida.Inicial;
+diff --git a/Services/ServicoEstatisticas.cs b/Services/ServicoEstatisticas.cs
+index db3a6cc..26bec7c 100644
+--- a/Services/ServicoEstatisticas.cs
++++ b/Services/ServicoEstatisticas.cs
+@@ -64,9 +64,11 @@ public class ServicoEstatisticas(Supabase.Client supabase)
+         }
+         if (jogos.Count == 0) return new(jogos, new(), new());
+ 
+-        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO
+-        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(150).Select(async bloco =>
+-                (await supabase.From<TemporadaJogoAtletaDb>().Filter("jogo_id", Operator.In, bloco.ToList()).Get()).Models)))
++        // As linhas e o cadastro em pedaços, todos AO MESMO TEMPO.
++        // O Supabase devolve no máximo 1000 linhas por pedido: antes, 150 jogos (~20 atletas cada) passavam disso e
++        // o resto vinha cortado SEM aviso (faltavam súmulas do começo do ano nas listas e estatísticas).
++        // Agora: blocos menores e, dentro de cada bloco, página por página até acabar.
++        var linhas = (await Task.WhenAll(jogos.Select(j => (object)j.Id).Chunk(40).Select(LinhasDoBlocoAsync)))
+             .SelectMany(x => x).ToList();
+         var ids = linhas.Select(l => l.AtletaId).Distinct().Select(id => (object)id.ToString());
+         var cadastro = (await Task.WhenAll(ids.Chunk(80).Select(async bloco =>
+@@ -75,6 +77,25 @@ public class ServicoEstatisticas(Supabase.Client supabase)
+         return new(jogos, linhas, cadastro);
+     }
+ 
++    /// <summary>Todas as linhas (atleta por jogo) de um bloco de jogos de papel, página por página (1000 por vez).</summary>
++    private async Task<List<TemporadaJogoAtletaDb>> LinhasDoBlocoAsync(object[] bloco)
++    {
++        const int Pagina = 1000;
++        var todas = new List<TemporadaJogoAtletaDb>();
++        for (var de = 0; ; de += Pagina)
++        {
++            var pagina = (await supabase.From<TemporadaJogoAtletaDb>()
++                .Filter("jogo_id", Operator.In, bloco.ToList())
++                .Order("jogo_id", Ordering.Ascending)
++                .Order("atleta_id", Ordering.Ascending)
++                .Range(de, de + Pagina - 1)
++                .Get()).Models;
++            todas.AddRange(pagina);
++            if (pagina.Count < Pagina) break;
++        }
++        return todas;
++    }
++
+     /// <summary>Ano null = todas as temporadas. Guardado por uns minutos (não altere a tela devolvida).</summary>
+     public async Task<TelaEstatisticas> CarregarAsync(int? ano)
+     {
+diff --git a/Services/ServicoTemporada.cs b/Services/ServicoTemporada.cs
+index 7f55ec8..ee4642d 100644
+--- a/Services/ServicoTemporada.cs
++++ b/Services/ServicoTemporada.cs
+@@ -52,9 +52,28 @@ public class ServicoTemporada(Supabase.Client supabase)
+ 
+     public async Task<(List<TemporadaJogoDb> Jogos, List<TemporadaJogoAtletaDb> Jogadores)> ManualAsync()
+     {
+-        var j = await supabase.From<TemporadaJogoDb>().Range(0, 4999).Get();
+-        var a = await supabase.From<TemporadaJogoAtletaDb>().Range(0, 4999).Get();
+-        return (j.Models, a.Models);
++        // O Supabase devolve no máximo 1000 linhas por pedido (o Range(0, 4999) de antes era cortado em 1000 sem aviso):
++        // busca página por página, as duas tabelas ao mesmo tempo.
++        var tJogos = TodasAsync(de => supabase.From<TemporadaJogoDb>().Order("id", Supabase.Postgrest.Constants.Ordering.Ascending)
++            .Range(de, de + 999).Get());
++        var tJogadores = TodasAsync(de => supabase.From<TemporadaJogoAtletaDb>()
++            .Order("jogo_id", Supabase.Postgrest.Constants.Ordering.Ascending)
++            .Order("atleta_id", Supabase.Postgrest.Constants.Ordering.Ascending)
++            .Range(de, de + 999).Get());
++        return (await tJogos, await tJogadores);
++    }
++
++    private static async Task<List<T>> TodasAsync<T>(Func<int, Task<Supabase.Postgrest.Responses.ModeledResponse<T>>> pagina)
++        where T : Supabase.Postgrest.Models.BaseModel, new()
++    {
++        var todas = new List<T>();
++        for (var de = 0; ; de += 1000)
++        {
++            var parte = (await pagina(de)).Models;
++            todas.AddRange(parte);
++            if (parte.Count < 1000) break;
++        }
++        return todas;
+     }
+ 
+     public async Task<long> SalvarJogoAsync(long? id, DateTime data, string? obs, IEnumerable<LinhaJogoEd> linhas)
+diff --git a/_Imports.razor b/_Imports.razor
+index cd26d82..afb89ff 100644
+--- a/_Imports.razor
++++ b/_Imports.razor
+@@ -5,6 +5,7 @@
+ @using Microsoft.AspNetCore.Components.Forms
+ @using Microsoft.AspNetCore.Components.Routing
+ @using Microsoft.AspNetCore.Components.Web
++@using Microsoft.AspNetCore.Components.Sections
+ @using Microsoft.AspNetCore.Components.Web.Virtualization
+ @using Microsoft.AspNetCore.Components.WebAssembly.Http
+ @using Microsoft.JSInterop

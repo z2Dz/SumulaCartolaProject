@@ -4,20 +4,36 @@ namespace SumulaCartolaProject.Models;
 
 /// <summary>
 /// A NOTA DA TEMPORADA da tabela de Gols (de 5 a 10, estilo site de estatística). É MISTA e COMPARADA AO GRUPO:
-///   1. Desempenho por jogo (70%): soma de (lance × peso) ÷ jogos dele. Todos os lances dividem por todos os jogos
+///   1. Desempenho por jogo (60%): soma de (lance × peso) ÷ jogos dele. Todos os lances dividem por todos os jogos
 ///      do período, então passes e desarmes (que só existem nas súmulas do app) valem na proporção dos jogos lance a
 ///      lance e ninguém sai ganhando ou perdendo por ter jogado mais no papel ou no app. Para quem jogou pouco não
-///      ficar com nota extrema, entram 5 jogos "neutros" com a média da pelada. Esse número vira a POSIÇÃO dele no
-///      grupo (0 = o pior da pelada, 1 = o melhor).
-///   2. Temporada (30%): a soma de (lance × peso) no ano inteiro, comparada com o maior da pelada (1 = o maior).
-///   Nota = 5 + 5 × (0,7 × desempenho + 0,3 × temporada), com uma casa.
+///      ficar com nota extrema, entram jogos "neutros" com a média da pelada: METADE DA MÉDIA DE JOGOS do período
+///      (no mínimo 5). Assim quem jogou poucos jogos fica perto da média até mostrar o contrário, e quem jogou muito
+///      quase não muda. Esse número vira a POSIÇÃO dele no grupo (0 = o pior da pelada, 1 = o melhor).
+///   2. Temporada (40%): a soma de (lance × peso) no ano inteiro, comparada com o maior da pelada (1 = o maior).
+///   Nota = 5 + 5 × (0,6 × desempenho + 0,4 × temporada), com uma casa.
+/// (Até 14/12/2026 eram 5 jogos neutros fixos e 70/30: quem jogou pouco e foi bem passava quem jogou muito.)
 /// Presença e vitórias NÃO entram (igual ao radar).
 /// </summary>
 public static class NotaDaTemporada
 {
     public const double Base = 5.0;            // a nota de quem é o último em tudo
-    public const double PesoDesempenho = 0.7;   // o resto (0,3) é a temporada
-    public const int JogosNeutros = 5;          // a "proteção" para quem jogou pouco
+    public const double PesoDesempenho = 0.6;   // o resto (0,4) é a temporada
+    public const int MinimoDeJogosNeutros = 5;  // a "proteção" para quem jogou pouco: no mínimo 5 jogos neutros
+
+    /// <summary>A colocação no grupo, de 0 a 1, suavizada para grupos pequenos: entra 1 "atleta médio" acima e 1
+    /// abaixo de todo mundo. Com 2 goleiros, em vez de 1 e 0 (tudo ou nada) ficam 0,67 e 0,33; com 20 atletas,
+    /// o melhor fica com 0,95. abaixo = quantos ficaram abaixo dele; empates contam meio.</summary>
+    public static double Colocacao(int abaixo, int empates, int tamanhoDoGrupo) =>
+        tamanhoDoGrupo <= 1 ? 0.5 : (abaixo + 0.5 * empates + 1) / (tamanhoDoGrupo + 1);
+
+    /// <summary>Os jogos neutros do período: metade da média de jogos de quem jogou (no mínimo 5).</summary>
+    public static int JogosNeutros(TelaEstatisticas tela)
+    {
+        var jogaram = tela.Atletas.Where(a => a.Jogos > 0).ToList();
+        if (jogaram.Count == 0) return MinimoDeJogosNeutros;
+        return Math.Max(MinimoDeJogosNeutros, (int)Math.Round(jogaram.Average(a => a.Jogos) / 2));
+    }
 
     public static readonly IReadOnlyDictionary<string, double> Pesos = new Dictionary<string, double>
     {
@@ -56,27 +72,140 @@ public static class NotaDaTemporada
         if (jogaram.Count == 0) return notas;
 
         // 1. Desempenho por jogo, com os jogos neutros (a média da pelada) para quem jogou pouco
+        var neutros = JogosNeutros(tela);
         var mediaPelada = jogaram.Sum(Pontos) / jogaram.Sum(a => a.Jogos);
         var porJogo = jogaram.ToDictionary(a => a.AtletaId,
-            a => (Pontos(a) + mediaPelada * JogosNeutros) / (a.Jogos + JogosNeutros));
+            a => (Pontos(a) + mediaPelada * neutros) / (a.Jogos + neutros));
 
         // 2. Temporada: o total do ano contra o maior da pelada
         var maiorTotal = jogaram.Max(a => Math.Max(0, Pontos(a)));
 
-        var outros = Math.Max(1, jogaram.Count - 1);
         foreach (var a in jogaram)
         {
             var meu = porJogo[a.AtletaId];
             // Posição no grupo: quantos ficaram abaixo (empate conta meio)
             var abaixo = porJogo.Values.Count(v => v < meu - 1e-9);
             var empates = porJogo.Values.Count(v => Math.Abs(v - meu) <= 1e-9) - 1;
-            var desempenho = jogaram.Count == 1 ? 0.5 : (abaixo + 0.5 * empates) / outros;
+            var desempenho = Colocacao(abaixo, empates, jogaram.Count);
             var temporada = maiorTotal > 0 ? Math.Max(0, Pontos(a)) / maiorTotal : 0;
 
             var nota = Base + 5 * (PesoDesempenho * desempenho + (1 - PesoDesempenho) * temporada);
             notas[a.AtletaId] = Math.Round(Math.Clamp(nota, 3, 10), 1);
         }
         return notas;
+    }
+
+    // =================================================================
+    // A NOTA NA POSIÇÃO (o Top 5 por posição da retrospectiva). A nota de cima compara todo mundo com a pelada
+    // inteira e o gol pesa muito: atacante e meia ficam sempre no alto, zagueiro e lateral embaixo. Esta compara
+    // o atleta só com quem tem a mesma posição PRINCIPAL e usa os pesos da posição; para goleiro, zagueiro e
+    // lateral entra também a defesa: os gols que o time dele sofreu por jogo (menos = melhor).
+    //   Ataque e meio: 5 + 5 × (0,6 × desempenho + 0,4 × temporada)
+    //   Defesa e gol:  5 + 5 × (0,4 × desempenho + 0,25 × temporada + 0,35 × gols sofridos)
+    // Desempenho, temporada e gols sofridos são a posição dele DENTRO da posição (0 = o pior, 1 = o melhor),
+    // com os mesmos jogos neutros da nota da temporada para quem jogou pouco.
+    // =================================================================
+    private static readonly Dictionary<string, double> Negativos = new()
+    {
+        [LancesSumula.PasseErrado] = -0.1,
+        [LancesSumula.FaltaCometida] = -0.15,
+        [LancesSumula.GolContra] = -1.0,
+        [LancesSumula.PenaltiCometido] = -0.6,
+        [LancesSumula.PenaltiPerdido] = -0.7,
+        [LancesSumula.Amarelo] = -0.4,
+        [LancesSumula.Azul] = -0.6,
+        [LancesSumula.Vermelho] = -1.5,
+    };
+
+    private static Dictionary<string, double> ComNegativos(Dictionary<string, double> positivos)
+    {
+        foreach (var (k, v) in Negativos) positivos.TryAdd(k, v);
+        return positivos;
+    }
+
+    public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> PesosDaPosicao =
+        new Dictionary<string, IReadOnlyDictionary<string, double>>
+        {
+            ["ATA"] = ComNegativos(new() { [LancesSumula.Gol] = 2.0, [LancesSumula.Assistencia] = 0.8, [LancesSumula.ChuteGol] = 0.15, [LancesSumula.PasseCerto] = 0.05, [LancesSumula.Desarme] = 0.1 }),
+            ["MEI"] = ComNegativos(new() { [LancesSumula.Gol] = 1.5, [LancesSumula.Assistencia] = 1.2, [LancesSumula.ChuteGol] = 0.1, [LancesSumula.PasseCerto] = 0.1, [LancesSumula.Desarme] = 0.25 }),
+            ["LAT"] = ComNegativos(new() { [LancesSumula.Gol] = 1.2, [LancesSumula.Assistencia] = 1.0, [LancesSumula.PasseCerto] = 0.08, [LancesSumula.Desarme] = 0.5, [LancesSumula.ChuteGol] = 0.05 }),
+            ["ZAG"] = ComNegativos(new() { [LancesSumula.Gol] = 1.0, [LancesSumula.Assistencia] = 0.6, [LancesSumula.PasseCerto] = 0.06, [LancesSumula.Desarme] = 0.6 }),
+            ["GOL"] = ComNegativos(new() { [LancesSumula.Defesa] = 0.6, [LancesSumula.Gol] = 1.0, [LancesSumula.Assistencia] = 0.6, [LancesSumula.PasseCerto] = 0.05 }),
+        };
+
+    private static bool Defensiva(string sigla) => sigla is "GOL" or "ZAG" or "LAT";
+
+    /// <summary>
+    /// A nota (uma casa) do atleta na posição (GOL, ZAG, LAT, MEI, ATA), comparada só com quem tem essa posição
+    /// como principal (ele entra no grupo mesmo que a dele seja outra). null = sem jogo no período ou posição sem pesos.
+    /// </summary>
+    public static double? NaPosicao(TelaEstatisticas tela, AtletaEstatistica a, string sigla)
+    {
+        if (a.Jogos == 0 || !PesosDaPosicao.ContainsKey(sigla)) return null;
+        var porPosicao = GuardadasNaPosicao.GetValue(tela, _ => new Dictionary<string, Dictionary<Guid, double>>());
+        if (!porPosicao.TryGetValue(sigla, out var notas)) porPosicao[sigla] = notas = new();
+        if (!notas.TryGetValue(a.AtletaId, out var nota)) notas[a.AtletaId] = nota = CalcularNaPosicao(tela, a, sigla);
+        return nota;
+    }
+
+    private static readonly ConditionalWeakTable<TelaEstatisticas, Dictionary<string, Dictionary<Guid, double>>> GuardadasNaPosicao = new();
+    private static readonly ConditionalWeakTable<TelaEstatisticas, Dictionary<Guid, (int Sofridos, int Jogos)>> GuardadosSofridos = new();
+
+    /// <summary>Os gols que o time de cada atleta sofreu, somados, e em quantos jogos (das súmulas juntadas na tela).</summary>
+    private static Dictionary<Guid, (int Sofridos, int Jogos)> Sofridos(TelaEstatisticas tela) => GuardadosSofridos.GetValue(tela, t =>
+    {
+        var r = new Dictionary<Guid, (int Sofridos, int Jogos)>();
+        foreach (var j in t.Jogos)
+            foreach (var q in j.QuemJogou)
+            {
+                var contra = q.Lado == TimePelada.Vermelho ? j.PlacarAmarelo : j.PlacarVermelho;
+                var (s, n) = r.GetValueOrDefault(q.AtletaId);
+                r[q.AtletaId] = (s + contra, n + 1);
+            }
+        return r;
+    });
+
+    private static double CalcularNaPosicao(TelaEstatisticas tela, AtletaEstatistica eu, string sigla)
+    {
+        var pesos = PesosDaPosicao[sigla];
+        double PontosNa(AtletaEstatistica a) => pesos.Sum(p => a.Lance(p.Key) * p.Value);
+        var grupo = tela.Atletas.Where(a => a.Jogos > 0 && PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault()) == sigla).ToList();
+        if (!grupo.Any(a => a.AtletaId == eu.AtletaId)) grupo.Add(eu);
+
+        // A posição no grupo (perto de 0 = o pior, perto de 1 = o melhor; suavizada em grupo pequeno); maiorMelhor = false para os gols sofridos
+        double Lugar(Dictionary<Guid, double> valores, bool maiorMelhor = true)
+        {
+            if (valores.Count <= 1) return 0.5;
+            var meu = valores[eu.AtletaId];
+            var abaixo = valores.Values.Count(v => maiorMelhor ? v < meu - 1e-9 : v > meu + 1e-9);
+            var empates = valores.Values.Count(v => Math.Abs(v - meu) <= 1e-9) - 1;
+            return Colocacao(abaixo, empates, valores.Count);
+        }
+
+        var neutros = JogosNeutros(tela);
+        var media = grupo.Sum(PontosNa) / Math.Max(1, grupo.Sum(a => a.Jogos));
+        var porJogo = grupo.ToDictionary(a => a.AtletaId, a => (PontosNa(a) + media * neutros) / (a.Jogos + neutros));
+        var maior = grupo.Max(a => Math.Max(0, PontosNa(a)));
+        var desempenho = Lugar(porJogo);
+        var temporada = maior > 0 ? Math.Max(0, PontosNa(eu)) / maior : 0;
+
+        double nota;
+        if (Defensiva(sigla))
+        {
+            var sofridos = Sofridos(tela);
+            var comJogo = grupo.Where(a => sofridos.ContainsKey(a.AtletaId)).ToList();
+            double defesa = 0.5;
+            if (comJogo.Count > 1 && sofridos.ContainsKey(eu.AtletaId))
+            {
+                var mediaSofridos = comJogo.Sum(a => (double)sofridos[a.AtletaId].Sofridos) / comJogo.Sum(a => sofridos[a.AtletaId].Jogos);
+                var porJogoSofridos = comJogo.ToDictionary(a => a.AtletaId,
+                    a => (sofridos[a.AtletaId].Sofridos + mediaSofridos * neutros) / (sofridos[a.AtletaId].Jogos + neutros));
+                defesa = Lugar(porJogoSofridos, maiorMelhor: false);
+            }
+            nota = Base + 5 * (0.4 * desempenho + 0.25 * temporada + 0.35 * defesa);
+        }
+        else nota = Base + 5 * (PesoDesempenho * desempenho + (1 - PesoDesempenho) * temporada);
+        return Math.Round(Math.Clamp(nota, 3, 10), 1);
     }
 
     /// <summary>A faixa de cor da nota (classe CSS): azul 9+, verde 8+, verde-claro 7+, amarelo 6,5+, laranja 6+, vermelho.</summary>

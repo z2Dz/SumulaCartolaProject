@@ -1194,7 +1194,8 @@ function radar(c, eixos, x, y, w, h) {
 // foto com anel branco, a faixa "C 1,5x" do capitão, o escudo no canto e o
 // nome numa etiqueta verde escura. Vaga vazia: a bolinha tracejada com "+".
 // A moldura do campo fica nas cores do escudo do dono.
-async function corpoEscalacao(c, k) {
+// jogadores (só o vídeo): cada jogador vai para uma camada pequena própria, com a faixa (para entrar do goleiro ao ataque)
+async function corpoEscalacao(c, k, jogadores) {
     let y = TOPO_CORPO;
     if (k.destaque) {
         escrever(c, k.destaque, M, y + 34, { fonte: '600 34px "Barlow"', cor: cor('--rv-atencao'), max: L - 2 * M });
@@ -1232,7 +1233,17 @@ async function corpoEscalacao(c, k) {
             // Com as alturas da tática: o ataque com as pontas mais atrás, meio e defesa com as pontas adiantadas
             const curva = !campo.alturas ? 18 : i === 0 ? -34 : i === faixas.length - 1 ? 0 : 30;
             const [cx, cy] = P(0.06 + 0.88 * meio, vs[i]);
-            await vagaNoCampo(c, vagas[j], cx, cy - ponta * curva, raio, campo, (xd - xe) / vagas.length - 8);
+            const larguraMax = (xd - xe) / vagas.length - 8, vy = cy - ponta * curva;
+            if (jogadores) {
+                const w = Math.ceil(Math.max(2 * raio + 24, larguraMax + 12)), h = 2 * raio + 130;
+                const x0 = Math.floor(cx - w / 2), y0 = Math.floor(vy - raio - 60);
+                const t = document.createElement('canvas');
+                t.width = w; t.height = h;
+                const ct = t.getContext('2d');
+                ct.translate(-x0, -y0);
+                await vagaNoCampo(ct, vagas[j], cx, vy, raio, campo, larguraMax);
+                jogadores.push({ faixa: i, peca: { fonte: t, sx: 0, sy: 0, x: x0, y: y0, w, h, efeito: 'pop', dur: 0.55 } });
+            } else await vagaNoCampo(c, vagas[j], cx, vy, raio, campo, larguraMax);
         }
     }
 }
@@ -1475,7 +1486,9 @@ const CORES_VOTO = {
 
 const RETRO_ESPACO = 22;
 
-async function corpoRetro(c, k) {
+// grupos (só o vídeo da retrospectiva): em vez de desenhar tudo, guarda as peças de cada bloco para entrarem uma a uma.
+// Os blocos "vivos" (números que contam, o placar) não vão para a camada: o vídeo desenha a cada quadro.
+async function corpoRetro(c, k, grupos) {
     const blocos = k.blocos || [];
     let fim = FIM_CORPO;
     if (k.observacao) {
@@ -1492,14 +1505,35 @@ async function corpoRetro(c, k) {
     }
     let linhaH = 128, gradeH = 150;
     const total = () => blocos.reduce((s, b) => s + alturaDoBloco(b, linhaH, gradeH), 0);
+    // As trilhas (quadradinhos dos jogos): o menor número por fileira (quadrados maiores) que ainda cabe
+    const trilhas = blocos.filter(b => b.tipo === 'trilha');
+    if (trilhas.length) {
+        const outros = blocos.filter(b => b.tipo !== 'trilha').reduce((s, b) => s + alturaDoBloco(b, 120, 150), 0);
+        const cada = (disponivel - outros) / trilhas.length;
+        for (const b of trilhas) {
+            b.porFileira = TRILHA_POR_FILEIRA;
+            for (let p = 8; p <= TRILHA_POR_FILEIRA; p++) {
+                b.porFileira = p;
+                if (alturaDaTrilha(b) <= cada) break;
+            }
+        }
+    }
+    for (const b of blocos.filter(temPerfil)) {
+        b.alturaPerfil = 300;
+        const minimo = blocos.reduce((s, x) => s + alturaDoBloco(x, 92, 112), 0);
+        b.alturaPerfil = Math.max(300, Math.min(520, 300 + disponivel - minimo - 40));
+    }
     while (total() > disponivel && (linhaH > 92 || gradeH > 112)) {
         if (linhaH > 92) linhaH -= 2;
         if (gradeH > 112 && linhaH <= 110) gradeH -= 2;
     }
-    // Sobrou lugar: as linhas e os quadradinhos crescem um pouco, e o resto vira espaço entre os blocos
-    while (total() < disponivel - 4 && (linhaH < 146 || gradeH < 186)) {
+    // Sobrou lugar: as linhas e os quadradinhos crescem um pouco, e o resto vira espaço entre os blocos.
+    // Imagem só de linhas, com até 6 (os tops, o rei do clássico): as linhas podem crescer mais
+    const soLinhas = blocos.every(b => b.tipo === 'linhas') && blocos.reduce((s, b) => s + (b.linhas || []).length, 0) <= 6;
+    const linhaMax = soLinhas ? 176 : 146;
+    while (total() < disponivel - 4 && (linhaH < linhaMax || gradeH < 186)) {
         const antes = total();
-        if (linhaH < 146) linhaH += 2;
+        if (linhaH < linhaMax) linhaH += 2;
         if (gradeH < 186) gradeH += 2;
         if (total() > disponivel) { if (linhaH > 128) linhaH -= 2; if (gradeH > 150) gradeH -= 2; break; }
         if (total() === antes) break;
@@ -1509,21 +1543,64 @@ async function corpoRetro(c, k) {
     let y = TOPO_CORPO;
     for (const b of blocos) {
         const h = alturaDoBloco(b, linhaH, gradeH);
+        if (grupos) grupos.push(pecasDoBloco(c.canvas, b, y, h, linhaH, gradeH));
+        if (grupos && BLOCOS_VIVOS.includes(b.tipo)) { y += h + RETRO_ESPACO + folga; continue; }
         if (b.tipo === 'numero') retroNumero(c, b, y, h);
         else if (b.tipo === 'grade') retroGrade(c, b.itens || [], b.colunas || 2, M, y, L - 2 * M, gradeH);
         else if (b.tipo === 'barra') retroBarra(c, b, y);
         else if (b.tipo === 'placar') await retroPlacar(c, b, y, h);
-        else if (b.tipo === 'craque') await retroCraque(c, b, y, gradeH);
+        else if (b.tipo === 'craque') await retroCraque(c, b, y, gradeH, !!grupos);
         else if (b.tipo === 'linhas') await retroLinhas(c, b.linhas || [], y, linhaH);
         else if (b.tipo === 'tabela') await retroTabela(c, b.linhas || [], b.colunas || 1, y, b.alturaDaLinha || TABELA_H);
         else if (b.tipo === 'mini') await retroMini(c, b.linhas || [], b.colunas || 2, y, linhaH);
         else if (b.tipo === 'duelo') await retroDuelo(c, b, y, h);
+        else if (b.tipo === 'trilha') retroTrilha(c, b, y);
         else if (b.tipo === 'calendario') await retroCalendario(c, b.meses || [], b.colunas || 3, y, gradeH);
         y += h + RETRO_ESPACO + folga;
     }
+    if (grupos && k.observacao) grupos.push({ peso: 0.4, itens: [regiao(c.canvas, 0, FIM_CORPO - 34, L, 52, 'subir')] });
 }
 
 const RETRO_LINHA_ESPACO = 14;
+
+// A trilha: um quadradinho por jogo da pessoa no período, em fileiras de até 20 (G = marcou, N = não marcou;
+// V/E/D = o resultado), a maior sequência com a borda amarela. Embaixo, a legenda.
+// Quantos por fileira: o corpoRetro escolhe (b.porFileira) para os quadradinhos ficarem o maior possível no espaço que sobra
+const TRILHA_POR_FILEIRA = 20, TRILHA_ESPACO = 8;
+function porFileiraDaTrilha(b) { return b.porFileira || TRILHA_POR_FILEIRA; }
+function ladoDaTrilha(b) {
+    const p = porFileiraDaTrilha(b);
+    return Math.min(110, ((L - 2 * M) - TRILHA_ESPACO * (p - 1)) / p);
+}
+function alturaDaTrilha(b) {
+    const fileiras = Math.ceil(Math.max(1, (b.valor || '').length) / porFileiraDaTrilha(b));
+    return fileiras * (ladoDaTrilha(b) + TRILHA_ESPACO) + 44;
+}
+function retroTrilha(c, b, y) {
+    const letras = (b.valor || '').split('');
+    const lado = ladoDaTrilha(b), TRILHA_POR_FILEIRA = porFileiraDaTrilha(b);
+    const cores = { G: cor('--rv-destaque'), N: '#2A3530', V: cor('--rv-destaque'), E: '#5B6B64', D: '#E5484D' };
+    const ini = b.golsA || 0, fim = ini + (b.golsB || 0);
+    letras.forEach((l, i) => {
+        const x = M + (i % TRILHA_POR_FILEIRA) * (lado + TRILHA_ESPACO), yy = y + Math.floor(i / TRILHA_POR_FILEIRA) * (lado + TRILHA_ESPACO);
+        retangulo(c, x, yy, lado, lado, 8, cores[l] || '#2A3530');
+        if (i >= ini && i < fim) {
+            c.save();
+            c.lineWidth = 5;
+            c.strokeStyle = cor('--rv-atencao');
+            c.beginPath();
+            c.roundRect(x - 1, yy - 1, lado + 2, lado + 2, 9);
+            c.stroke();
+            c.restore();
+        }
+        if (b.detalhe === 'resultados')
+            escrever(c, l, x + lado / 2, yy + lado * 0.68, { fonte: `700 ${Math.round(lado * 0.5)}px "Barlow Condensed"`, cor: l === 'E' ? '#FFFFFF' : '#0B0D0F', max: lado, alinhar: 'center' });
+    });
+    const fileiras = Math.ceil(letras.length / TRILHA_POR_FILEIRA);
+    const legenda = b.detalhe === 'gols' ? `${b.rotulo || ''} · verde = marcou · amarelo = a sequência`
+        : `${b.rotulo || ''} · V vitória · E empate · D derrota · amarelo = a sequência`;
+    escrever(c, legenda, M, y + fileiras * (lado + TRILHA_ESPACO) + 26, { fonte: '500 24px "Barlow"', cor: cor('--rv-texto-suave'), max: L - 2 * M });
+}
 
 function alturaDoBloco(b, linhaH, gradeH) {
     const linhasDaGrade = n => Math.ceil(n / (b.colunas || 2));
@@ -1532,11 +1609,16 @@ function alturaDoBloco(b, linhaH, gradeH) {
         case 'grade': { const n = linhasDaGrade((b.itens || []).length); return n * gradeH + (n - 1) * 14; }
         case 'barra': return 112;
         case 'placar': return 230;
-        case 'craque': { const n = linhasDaGrade((b.itens || []).length); return 320 + 24 + n * gradeH + (n - 1) * 14; }
+        case 'craque': {
+            const n = linhasDaGrade((b.itens || []).length);
+            const base = (temPerfil(b) ? CRAQUE_TOPO_COMPACTO : CRAQUE_TOPO) + 24 + n * gradeH + (n - 1) * 14;
+            return temPerfil(b) ? base + 24 + (b.alturaPerfil || 360) + ((b.barras || []).length ? 24 + CRAQUE_BARRAS_H : 0) : base;
+        }
         case 'linhas': { const n = (b.linhas || []).length; return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'tabela': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 1)); return n * (b.alturaDaLinha || TABELA_H) + Math.max(0, n - 1) * TABELA_ESPACO; }
         case 'mini': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 2)); return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'duelo': return 170;
+        case 'trilha': return alturaDaTrilha(b);
         case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
         default: return 0;
     }
@@ -1555,15 +1637,40 @@ function retroNumero(c, b, y, h) {
 }
 
 // Os quadradinhos: o número em cima, o rótulo embaixo
-function retroGrade(c, itens, colunas, x0, y0, largura, h) {
+// centro (o craque): o número e o rótulo centralizados; rótulo que não cabe numa linha quebra em duas
+function retroGrade(c, itens, colunas, x0, y0, largura, h, centro = false) {
     const espaco = 14;
     const w = (largura - espaco * (colunas - 1)) / colunas;
     itens.forEach((it, i) => {
         const x = x0 + (i % colunas) * (w + espaco), y = y0 + Math.floor(i / colunas) * (h + espaco);
         painel(c, x, y, w, h, 22);
-        escrever(c, it.valor, x + 26, y + h * 0.56, { fonte: `700 ${Math.round(h * 0.52)}px "Barlow Condensed"`, cor: it.cor || cor('--rv-texto'), max: w - 44 });
+        const rotulo = (it.rotulo || '').toUpperCase();
+        if (!centro) {
+            escrever(c, it.valor, x + 26, y + h * 0.56, { fonte: `700 ${Math.round(h * 0.52)}px "Barlow Condensed"`, cor: it.cor || cor('--rv-texto'), max: w - 44 });
+            espacar(c, 1.5);
+            escrever(c, rotulo, x + 26, y + h - 24, { fonte: '600 24px "Barlow"', cor: cor('--rv-texto-suave'), max: w - 44 });
+            espacar(c, 0);
+            return;
+        }
+        const cx = x + w / 2, max = w - 20;
         espacar(c, 1.5);
-        escrever(c, (it.rotulo || '').toUpperCase(), x + 26, y + h - 24, { fonte: '600 24px "Barlow"', cor: cor('--rv-texto-suave'), max: w - 44 });
+        c.font = '600 22px "Barlow"';
+        const palavras = rotulo.split(' ');
+        let linhas = [rotulo];
+        if (c.measureText(rotulo).width > max && palavras.length > 1) {
+            // Quebra no espaço que deixa as duas linhas mais parecidas
+            let melhor = 1, diferenca = Infinity;
+            for (let k = 1; k < palavras.length; k++) {
+                const d = Math.abs(c.measureText(palavras.slice(0, k).join(' ')).width - c.measureText(palavras.slice(k).join(' ')).width);
+                if (d < diferenca) { diferenca = d; melhor = k; }
+            }
+            linhas = [palavras.slice(0, melhor).join(' '), palavras.slice(melhor).join(' ')];
+        }
+        espacar(c, 0);
+        const duas = linhas.length > 1;
+        escrever(c, it.valor, cx, y + h * (duas ? 0.5 : 0.56), { fonte: `700 ${Math.round(h * (duas ? 0.46 : 0.52))}px "Barlow Condensed"`, cor: it.cor || cor('--rv-texto'), max, alinhar: 'center' });
+        espacar(c, 1.5);
+        linhas.forEach((l, k) => escrever(c, l, cx, y + h - 20 - (linhas.length - 1 - k) * 24, { fonte: '600 22px "Barlow"', cor: cor('--rv-texto-suave'), max, alinhar: 'center' }));
         espacar(c, 0);
     });
 }
@@ -1618,8 +1725,14 @@ async function retroPlacar(c, b, y, h) {
 }
 
 // O craque: a foto grande à esquerda, o nome e a posição/nota à direita, e os números embaixo
-async function retroCraque(c, b, y, gradeH) {
-    const r = 150, cx = M + r + 10, cy = y + 160;
+// Com o campo e o radar (b.radar): a foto fica menor (cabeçalho de 250) e os dois painéis vão embaixo dos números
+const CRAQUE_TOPO = 320, CRAQUE_TOPO_COMPACTO = 250, CRAQUE_BARRAS_H = 210;
+function temPerfil(b) { return b.tipo === 'craque' && (b.radar || []).length > 0; }
+
+async function retroCraque(c, b, y, gradeH, soFixo = false) {
+    const perfil = temPerfil(b);
+    const topo = perfil ? CRAQUE_TOPO_COMPACTO : CRAQUE_TOPO;
+    const r = perfil ? 112 : 150, cx = M + r + 10, cy = y + (perfil ? 122 : 160);
     const brilho = c.createRadialGradient(cx, cy, r * 0.6, cx, cy, r * 1.5);
     brilho.addColorStop(0, hexComAlfa(cor('--rv-destaque'), 0.35));
     brilho.addColorStop(1, hexComAlfa(cor('--rv-destaque'), 0));
@@ -1639,7 +1752,37 @@ async function retroCraque(c, b, y, gradeH) {
         escrever(c, b.rotulo.toUpperCase(), tx, cy + 62, { fonte: '700 34px "Barlow Condensed"', cor: cor('--rv-destaque'), max });
         espacar(c, 0);
     }
-    retroGrade(c, b.itens || [], b.colunas || 3, M, y + 320 + 24, L - 2 * M, gradeH);
+    if (!soFixo) retroGrade(c, b.itens || [], b.colunas || 3, M, y + topo + 24, L - 2 * M, gradeH, true);
+
+    if (perfil) {
+        const n = Math.ceil((b.itens || []).length / (b.colunas || 3));
+        const yp = y + topo + 24 + n * gradeH + (n - 1) * 14 + 24;
+        const w = (L - 2 * M - 24) / 2, h = b.alturaPerfil || 360;
+        painel(c, M, yp, w, h);
+        painel(c, M + w + 24, yp, w, h);
+        campoDePosicoes(c, b.posicoes || [], M, yp, w, h);
+        radar(c, b.radar || [], M + w + 24, yp, w, h);
+        if (!soFixo && (b.barras || []).length) barrasDeGols(c, b.barras, b.rotulo2 || '', M, yp + h + 24, L - 2 * M, CRAQUE_BARRAS_H);
+    }
+}
+
+// Os gols no tempo (mês a mês ou jogo a jogo) em barras: o número em cima de cada barra e o mês embaixo
+function barrasDeGols(c, barras, titulo, x, y, w, h, p = 1) {
+    painel(c, x, y, w, h);
+    espacar(c, 2);
+    escrever(c, titulo.toUpperCase(), x + 26, y + 42, { fonte: '700 26px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: w - 52 });
+    espacar(c, 0);
+    const valores = barras.map(b => parseInt(b.valor, 10) || 0);
+    const max = Math.max(1, ...valores);
+    const n = barras.length, area = w - 52, passo = area / n, larg = Math.min(56, passo * 0.62);
+    const base = y + h - 40, alto = h - 40 - 62 - 30;
+    barras.forEach((b, i) => {
+        const v = valores[i], bx = x + 26 + passo * i + (passo - larg) / 2;
+        const bh = v > 0 ? Math.max(6, alto * v / max) * p : 3;
+        if (bh > 1) retangulo(c, bx, base - bh, larg, bh, Math.min(8, larg / 3, bh / 2), v === max && v > 0 ? cor('--rv-atencao') : cor('--rv-destaque'));
+        if (v > 0 && p > 0.15) escrever(c, String(Math.round(v * p)), bx + larg / 2, base - bh - 8, { fonte: '700 26px "Barlow Condensed"', cor: cor('--rv-texto'), max: passo, alinhar: 'center' });
+        escrever(c, b.rotulo || '', bx + larg / 2, base + 30, { fonte: `600 ${n > 12 ? 16 : 20}px "Barlow"`, cor: cor('--rv-texto-suave'), max: passo, alinhar: 'center' });
+    });
 }
 
 // As linhas: foto(s) com o ícone no canto, a categoria, o nome e o número à direita
@@ -1719,7 +1862,19 @@ async function retroLinha(c, l, x, y, w, h) {
     const fonteValor = `700 ${Math.round(h * (estreito ? 0.4 : 0.5))}px "Barlow Condensed"`, maxValor = estreito ? w * 0.3 : 240;
     c.font = fonteValor;
     const larguraValor = l.valor ? Math.max(c.measureText(l.valor).width, estreito ? 40 : 80) : 0;
-    escrever(c, l.valor || '', vx, cy + (l.unidade ? h * 0.1 : h * 0.18), { fonte: fonteValor, cor: cor('--rv-texto'), max: maxValor, alinhar: 'right' });
+    const confronto = /^(\d+)-(\d+)$/.exec(l.valor || '');
+    if (confronto && confronto[1] !== confronto[2]) {
+        // O placar de um confronto ("16-6"): o maior em verde, o menor em vermelho
+        const [a, b] = [confronto[1], confronto[2]];
+        const [corA, corB] = +a > +b ? [cor('--rv-destaque'), '#E5484D'] : ['#E5484D', cor('--rv-destaque')];
+        const yv = cy + (l.unidade ? h * 0.1 : h * 0.18);
+        c.font = fonteValor;
+        const wb = c.measureText(b).width, wt = c.measureText('-').width;
+        escrever(c, b, vx, yv, { fonte: fonteValor, cor: corB, max: maxValor, alinhar: 'right' });
+        escrever(c, '-', vx - wb, yv, { fonte: fonteValor, cor: cor('--rv-texto-suave'), max: maxValor, alinhar: 'right' });
+        escrever(c, a, vx - wb - wt, yv, { fonte: fonteValor, cor: corA, max: maxValor, alinhar: 'right' });
+    } else
+        escrever(c, l.valor || '', vx, cy + (l.unidade ? h * 0.1 : h * 0.18), { fonte: fonteValor, cor: cor('--rv-texto'), max: maxValor, alinhar: 'right' });
     if (l.unidade && l.valor) escrever(c, l.unidade, vx, cy + h * 0.33, { fonte: `500 ${estreito ? 17 : 22}px "Barlow"`, cor: cor('--rv-texto-suave'), max: estreito ? w * 0.32 : 250, alinhar: 'right' });
 
     // A categoria e o nome
@@ -1919,4 +2074,721 @@ async function retroLinhaDaTabela(c, l, x, y, w, h) {
         sx += cw + px(4) + c.measureText(String(p.valor)).width + px(10);
     }
     if (l.categoria) escrever(c, (sx > tx ? '· ' : '') + l.categoria, sx, cy + px(20), { fonte: `500 ${px(17)}px "Barlow"`, cor: cor('--rv-texto-suave'), max: Math.max(10, dx - sx - 6) });
+}
+
+// ---------------- O vídeo da corrida da artilharia (14/12/2026) ----------------
+// Os gols somados jogo a jogo (Models/CorridaDaArtilharia.cs): as barras dos 10 primeiros andam e trocam de lugar.
+// Grava o próprio canvas (MediaRecorder): MP4 onde o navegador grava MP4 (Chrome novo, Safari), senão WebM.
+// O vídeo fica guardado aqui para o "Enviar vídeo" / "Salvar vídeo" (enviarVideo).
+let videoPronto = null;   // { blob, url, arquivo, tipo }
+
+// 24 quadros por jogo (0,8 s): dá para ler quem passou quem. 2 s de abertura (o apito inicial) e 4 s no fim (o apito final)
+const CORRIDA_FPS = 30, CORRIDA_QUADROS_POR_JOGO = 24, CORRIDA_INICIO = 60, CORRIDA_FIM = 120, CORRIDA_NA_TELA = 10;
+
+function tipoDoVideo(comAudio) {
+    const tipos = [
+        ...(comAudio ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus'] : []),
+        'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    return tipos.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || null;
+}
+
+// ---- O som do vídeo: tudo sintetizado aqui (sem arquivo de música, sem direito autoral) ----
+// O apito do árbitro: um assobio agudo (~2,8 kHz) com o "trinado" da bolinha dentro do apito e um pouco de sopro.
+function apito(ctx, saida, ruido, t, dur, volume = 0.55) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(volume, t + 0.03);
+    g.gain.setValueAtTime(volume, t + dur - 0.07);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    g.connect(saida);
+
+    // O trinado: a bolinha girando muda a altura e o volume ~30 vezes por segundo
+    const lfo = ctx.createOscillator();
+    lfo.type = 'triangle';
+    lfo.frequency.setValueAtTime(26, t);
+    lfo.frequency.linearRampToValueAtTime(31, t + dur);
+    const profAltura = ctx.createGain();
+    profAltura.gain.value = 170;
+    lfo.connect(profAltura);
+    const trinado = ctx.createGain();
+    trinado.gain.value = 0.65;
+    const profVolume = ctx.createGain();
+    profVolume.gain.value = 0.35;
+    lfo.connect(profVolume);
+    profVolume.connect(trinado.gain);
+    trinado.connect(g);
+
+    for (const [mult, vol] of [[1, 1], [2, 0.18], [3, 0.05]]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(2550 * mult, t);
+        o.frequency.exponentialRampToValueAtTime(2800 * mult, t + 0.06);
+        const m = ctx.createGain();
+        m.gain.value = mult;
+        profAltura.connect(m);
+        m.connect(o.frequency);
+        const v = ctx.createGain();
+        v.gain.value = vol;
+        o.connect(v);
+        v.connect(trinado);
+        o.start(t);
+        o.stop(t + dur + 0.05);
+    }
+    // O sopro: ruído só em volta da nota
+    const n = ctx.createBufferSource();
+    n.buffer = ruido;
+    n.loop = true;
+    const filtro = ctx.createBiquadFilter();
+    filtro.type = 'bandpass';
+    filtro.frequency.value = 2800;
+    filtro.Q.value = 6;
+    const vn = ctx.createGain();
+    vn.gain.value = 0.22;
+    n.connect(filtro);
+    filtro.connect(vn);
+    vn.connect(g);
+    n.start(t, Math.random());
+    n.stop(t + dur + 0.05);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.05);
+}
+
+// A música: uma batida animada de estádio (124 bpm, Lá menor: Am F C G), bumbo, palmas, chimbal, baixo, acordes e um arpejo.
+function musica(ctx, saida, ruido, inicio, fim) {
+    const bpm = 124, tempo = 60 / bpm, f = m => 440 * Math.pow(2, (m - 69) / 12);
+    const acordes = [[45, [69, 72, 76]], [41, [65, 69, 72]], [48, [64, 67, 72]], [43, [62, 67, 71]]];
+    const mix = ctx.createGain();
+    mix.gain.setValueAtTime(0, inicio);
+    mix.gain.linearRampToValueAtTime(1, inicio + 0.6);
+    mix.gain.setValueAtTime(1, fim - 1.2);
+    mix.gain.linearRampToValueAtTime(0, fim);
+    mix.connect(saida);
+
+    const nota = (tipo, freq, t, dur, vol, corte) => {
+        const o = ctx.createOscillator();
+        o.type = tipo;
+        o.frequency.value = freq;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        let ultimo = o;
+        if (corte) {
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = corte;
+            o.connect(lp);
+            ultimo = lp;
+        }
+        ultimo.connect(g);
+        g.connect(mix);
+        o.start(t);
+        o.stop(t + dur + 0.02);
+    };
+    const batida = (t, freqFiltro, tipoFiltro, dur, vol) => {
+        const n = ctx.createBufferSource();
+        n.buffer = ruido;
+        const fl = ctx.createBiquadFilter();
+        fl.type = tipoFiltro;
+        fl.frequency.value = freqFiltro;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        n.connect(fl);
+        fl.connect(g);
+        g.connect(mix);
+        n.start(t, Math.random() * 0.5);
+        n.stop(t + dur + 0.02);
+    };
+    const bumbo = t => {
+        const o = ctx.createOscillator();
+        o.frequency.setValueAtTime(150, t);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.9, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+        o.connect(g);
+        g.connect(mix);
+        o.start(t);
+        o.stop(t + 0.32);
+    };
+
+    for (let b = 0, t = inicio; t < fim; b++, t = inicio + b * tempo) {
+        const compasso = Math.floor(b / 4), batidaNoCompasso = b % 4;
+        const [baixo, tons] = acordes[compasso % 4];
+        const comeco = compasso < 2;                     // os 2 primeiros compassos sem bumbo: a música "entra"
+        if (!comeco) bumbo(t);
+        if (batidaNoCompasso === 1 || batidaNoCompasso === 3) batida(t, 1500, 'bandpass', 0.16, comeco ? 0.45 : 0.5);
+        batida(t + tempo / 2, 8000, 'highpass', 0.05, 0.18);
+        // O baixo no contratempo (o "pulo" da batida)
+        nota('sawtooth', f(baixo), t + tempo / 2, tempo * 0.45, 0.32, 600);
+        if (!comeco) nota('sawtooth', f(baixo), t + tempo * 0.75, tempo * 0.2, 0.2, 600);
+        // Os acordes na cabeça do compasso
+        if (batidaNoCompasso === 0) for (const m of tons) nota('sawtooth', f(m - 12), t, tempo * 3.6, 0.05, 1800);
+        // O arpejo em semicolcheias
+        if (!comeco) for (let s = 0; s < 4; s++) {
+            const m = tons[(batidaNoCompasso * 4 + s) % 3] + (s === 3 ? 12 : 0);
+            nota('square', f(m), t + s * tempo / 4, tempo / 4 * 0.9, 0.035, 3200);
+        }
+    }
+}
+
+// Tudo junto, renderizado antes (OfflineAudioContext): apito inicial, música durante a corrida, três apitos no fim.
+async function somDaCorrida(taxa, duracao, fimDaCorrida, inicioMusica = MUSICA_INICIO) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(taxa * duracao), taxa);
+    const ruido = ctx.createBuffer(1, taxa, taxa);
+    const d = ruido.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    comp.connect(ctx.destination);
+    const geral = ctx.createGain();
+    geral.gain.value = 0.8;
+    geral.connect(comp);
+
+    // A música baixa enquanto o apito toca
+    const fundoMusical = ctx.createGain();
+    fundoMusical.gain.value = 1;
+    fundoMusical.connect(geral);
+    const fimApitos = fimDaCorrida + 0.35;
+    musica(ctx, fundoMusical, ruido, inicioMusica, fimApitos + 0.6);
+    fundoMusical.gain.setValueAtTime(1, fimApitos - 0.1);
+    fundoMusical.gain.linearRampToValueAtTime(0.3, fimApitos + 0.05);
+
+    // Início: um apito longo. Fim: dois curtos e um longo
+    apito(ctx, geral, ruido, 0.3, 1.0);
+    apito(ctx, geral, ruido, fimApitos, 0.32);
+    apito(ctx, geral, ruido, fimApitos + 0.55, 0.32);
+    apito(ctx, geral, ruido, fimApitos + 1.1, 1.35);
+    return await ctx.startRendering();
+}
+
+// O AudioContext nasce aqui, ainda perto do toque no botão (o Safari só deixa tocar som depois de um toque). null = sem som
+async function abrirAudio() {
+    try {
+        const audio = new (window.AudioContext || window.webkitAudioContext)();
+        if (audio.state !== 'running') await Promise.race([audio.resume(), new Promise(ok => setTimeout(ok, 800))]);
+        if (audio.state === 'running' && audio.createMediaStreamDestination) return audio;
+        audio.close?.();
+    } catch { }
+    return null;
+}
+
+// O fundo, o cabeçalho e a foto de cada um da corrida, prontos (desenhar a foto em cada quadro é lento)
+async function prepararCorrida(dados) {
+    const base = document.createElement('canvas');
+    base.width = L; base.height = A;
+    const cb = base.getContext('2d');
+    await fundo(cb);
+    await cabecalho(cb, { titulo: dados.titulo, grupo: 'A corrida da artilharia', subtitulo: dados.subtitulo });
+    await rodape(cb);
+    const R = 34;
+    const avatares = [];
+    for (const a of dados.atletas) {
+        const t = document.createElement('canvas');
+        t.width = t.height = R * 2;
+        await foto(t.getContext('2d'), a.foto, R, R, R);
+        avatares.push(t);
+    }
+    // ys: a altura de cada barra na tela (anda devagar até o lugar novo)
+    return { base, avatares, R, ys: new Array(dados.atletas.length).fill(null) };
+}
+
+// Um quadro da corrida: k = em que jogo está (1,5 = no meio do caminho do 2º para o 3º)
+function corridaNoJogo(c, dados, corrida, k) {
+    const passos = dados.passos;
+    k = Math.max(0, k);
+    const i = Math.min(passos.length - 1, Math.floor(k));
+    const f = i >= passos.length - 1 ? 0 : k - i;
+    const suave = f * f * (3 - 2 * f);
+    const proximo = passos[Math.min(i + 1, passos.length - 1)];
+    const valores = passos[i].gols.map((g, a) => g + (proximo.gols[a] - g) * suave);
+    const rotulo = f > 0.5 && i + 1 < passos.length ? proximo.rotulo : passos[i].rotulo;
+    quadroDaCorrida(c, corrida.base, dados, corrida.avatares, valores, corrida.ys, rotulo, corrida.R);
+}
+
+// Grava a tela: quadro(segundos) desenha cada quadro; som = o AudioBuffer (ou null, vídeo sem som).
+// O relógio é o do som (imagem e som andam juntos); sem som, o do navegador. Devolve o link do vídeo (blob:).
+async function gravarTela(tela, duracao, quadro, audio, som, progresso, nome) {
+    let tipo = tipoDoVideo(!!(audio && som));
+    if (!tipo) return null;
+    await quadro(0);
+    const fluxo = tela.captureStream(CORRIDA_FPS);
+    let fonte = null;
+    if (audio && som) {
+        const destino = audio.createMediaStreamDestination();
+        fonte = audio.createBufferSource();
+        fonte.buffer = som;
+        fonte.connect(destino);
+        for (const faixa of destino.stream.getAudioTracks()) fluxo.addTrack(faixa);
+    }
+    let gravador;
+    try { gravador = new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 128_000 }); }
+    catch { gravador = new MediaRecorder(fluxo); tipo = gravador.mimeType || tipo; }
+    const pedacos = [];
+    gravador.ondataavailable = e => { if (e.data && e.data.size) pedacos.push(e.data); };
+    const parou = new Promise(ok => { gravador.onstop = ok; });
+    gravador.start(1000);
+
+    const espera = ms => new Promise(ok => setTimeout(ok, ms));
+    let relogio;
+    if (fonte) {
+        const t0 = audio.currentTime + 0.05;
+        fonte.start(t0);
+        relogio = () => audio.currentTime - t0;
+    } else {
+        const t0 = performance.now();
+        relogio = () => (performance.now() - t0) / 1000;
+    }
+
+    const total = Math.ceil(duracao * CORRIDA_FPS);
+    let ultimo = -1;
+    while (true) {
+        const q = Math.floor(relogio() * CORRIDA_FPS);
+        if (q >= total) break;
+        if (q <= ultimo) { await espera(4); continue; }
+        ultimo = q;
+        await quadro(q / CORRIDA_FPS);
+        if (progresso) progresso.textContent = `Gravando o vídeo… ${Math.round(100 * q / total)}%`;
+        await espera(4);
+    }
+    await espera(150);
+    gravador.stop();
+    await parou;
+    try { fonte?.stop(); } catch { }
+    if (progresso) progresso.textContent = '';
+
+    if (videoPronto?.url) URL.revokeObjectURL(videoPronto.url);
+    const blob = new Blob(pedacos, { type: tipo.split(';')[0] });
+    const ext = tipo.startsWith('video/mp4') ? 'mp4' : 'webm';
+    videoPronto = { blob, url: URL.createObjectURL(blob), arquivo: `${nome}.${ext}`, tipo: tipo.split(';')[0] };
+    return videoPronto.url;
+}
+
+// Devolve o link do vídeo (blob:) ou null se o aparelho não grava vídeo. progresso: um elemento para o "Gravando 40%".
+export async function gravarCorrida(dados, progresso) {
+    if (!window.MediaRecorder || !dados || !(dados.passos || []).length) return null;
+    const audio = await abrirAudio();
+    if (!tipoDoVideo(!!audio)) { audio?.close?.(); return null; }
+    try {
+        await carregarFontes();
+        const corrida = await prepararCorrida(dados);
+        const porJogo = CORRIDA_QUADROS_POR_JOGO / CORRIDA_FPS, inicio = CORRIDA_INICIO / CORRIDA_FPS;
+        const fim = inicio + (dados.passos.length - 1) * porJogo;
+        const duracao = fim + CORRIDA_FIM / CORRIDA_FPS;
+        let som = null;
+        if (audio) { try { som = await somDaCorrida(audio.sampleRate, duracao, fim); } catch { som = null; } }
+
+        const tela = document.createElement('canvas');
+        tela.width = L; tela.height = A;
+        const c = tela.getContext('2d');
+        return await gravarTela(tela, duracao, t => corridaNoJogo(c, dados, corrida, (t - inicio) / porJogo),
+            audio, som, progresso, 'corrida-da-artilharia');
+    } finally { audio?.close?.(); }
+}
+
+function quadroDaCorrida(c, base, dados, avatares, valores, ys, rotulo, R) {
+    c.drawImage(base, 0, 0);
+    const ordem = valores.map((v, a) => ({ a, v })).sort((x, y) => y.v - x.v || dados.atletas[x.a].nome.localeCompare(dados.atletas[y.a].nome));
+    const topo = TOPO_CORPO + 120, alturaLinha = (FIM_CORPO - topo - 10) / CORRIDA_NA_TELA;
+    const max = Math.max(1, ordem[0]?.v || 0);
+    const x0 = M + 2 * R + 20, largura = L - M - x0 - 110;
+
+    // A data do jogo, grande, em cima
+    escrever(c, rotulo, L - M, TOPO_CORPO + 70, { fonte: '700 72px "Barlow Condensed"', cor: hexComAlfa(cor('--rv-texto'), 0.85), max: L - 2 * M, alinhar: 'right' });
+    escrever(c, 'GOLS SOMADOS JOGO A JOGO', M, TOPO_CORPO + 62, { fonte: '700 30px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 520 });
+
+    ordem.forEach((o, pos) => {
+        const alvo = topo + Math.min(pos, CORRIDA_NA_TELA) * alturaLinha;
+        ys[o.a] = ys[o.a] == null ? alvo : ys[o.a] + (alvo - ys[o.a]) * 0.2;
+    });
+    // De baixo para cima, para quem sobe passar por cima. Só a área dos 10: quem sai some embaixo, sem invadir o rodapé
+    c.save();
+    c.beginPath();
+    c.rect(0, topo - 4, L, CORRIDA_NA_TELA * alturaLinha + 4);
+    c.clip();
+    for (const o of [...ordem].reverse()) {
+        const y = ys[o.a];
+        if (y > topo + CORRIDA_NA_TELA * alturaLinha - 4) continue;
+        const pos = ordem.indexOf(o);
+        const h = alturaLinha * 0.68, cy = y + alturaLinha / 2;
+        const w = Math.max(8, largura * o.v / max);
+        const corBarra = pos === 0 ? cor('--rv-atencao') : cor('--rv-destaque');
+        retangulo(c, x0, cy - h / 2, w, h, 12, hexComAlfa(corBarra, pos === 0 ? 1 : 0.85));
+        escrever(c, dados.atletas[o.a].nome, x0 + 18, cy + 12, { fonte: '700 34px "Barlow"', cor: '#0B0D0F', max: Math.max(0, w - 30) });
+        escrever(c, String(Math.round(o.v)), x0 + w + 16, cy + 16, { fonte: '700 48px "Barlow Condensed"', cor: cor('--rv-texto'), max: 100 });
+        c.save();
+        c.beginPath();
+        c.arc(M + R, cy, R + 3, 0, Math.PI * 2);
+        c.fillStyle = corBarra;
+        c.fill();
+        c.restore();
+        c.drawImage(avatares[o.a], M, cy - R);
+        escrever(c, `${pos + 1}º`, M - 8, cy + 10, { fonte: '700 24px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 40, alinhar: 'right' });
+    }
+    c.restore();
+}
+
+// Devolve "compartilhado", "cancelado" ou "baixado".
+export async function enviarVideo(baixar) {
+    if (!videoPronto) return 'cancelado';
+    if (!baixar) {
+        const arquivo = new File([videoPronto.blob], videoPronto.arquivo, { type: videoPronto.tipo });
+        if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+            try {
+                await navigator.share({ files: [arquivo] });
+                return 'compartilhado';
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') return 'cancelado';
+            }
+        }
+    }
+    const a = document.createElement('a');
+    a.href = videoPronto.url;
+    a.download = videoPronto.arquivo;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return 'baixado';
+}
+
+// ---------------- O vídeo da retrospectiva (14/12/2026) ----------------
+// As cenas (Models/VideoDaRetrospectiva: capa, calendário, corrida, craque, ataque, melhor sequência, rei do clássico,
+// jogo histórico e seleção) entre uma abertura e um encerramento, com a mesma música e os mesmos apitos da corrida.
+// Cada imagem é desenhada uma vez em camadas; no vídeo, as peças entram uma a uma: os números contam, as barras
+// crescem, os quadradinhos acendem e os jogadores entram no campo do goleiro ao ataque.
+// As cenas trocam no ritmo da música: cada uma dura um número inteiro de compassos.
+const BATIDA = 60 / 124, COMPASSO = 4 * BATIDA, MUSICA_INICIO = 1.45;
+const ABERTURA = MUSICA_INICIO + COMPASSO, ENCERRAMENTO = 4;
+const COMPASSOS_DA_CENA = { capa: 3, calendario: 2, craque: 3, ataque: 3, 'melhor-sequencia': 3, 'rei-do-classico': 2, historico: 2, selecao: 3 };
+const BLOCOS_VIVOS = ['numero', 'grade', 'placar'];
+// A camada do corpo vai de CAMADA_TOPO até CAMADA_FIM (não a imagem inteira: economiza memória no celular)
+const CAMADA_TOPO = 470, CAMADA_FIM = FIM_CORPO + 60;
+
+const limitar = v => Math.max(0, Math.min(1, v));
+const suavizar = p => 1 - Math.pow(1 - p, 3);
+const comPulo = p => { const k = 1.70158; return 1 + (k + 1) * Math.pow(p - 1, 3) + k * Math.pow(p - 1, 2); };
+
+// Uma tela transparente só com a faixa y0..y1 da imagem (desenha-se nela com as coordenadas da imagem inteira)
+function camada(y0, y1) {
+    const t = document.createElement('canvas');
+    t.width = L; t.height = Math.ceil(y1 - y0);
+    t.oy = y0;
+    const c = t.getContext('2d');
+    c.translate(0, -y0);
+    return t;
+}
+
+// Um pedaço (x, y, w, h, nas coordenadas da imagem) de uma camada, que entra com um efeito
+function regiao(fonte, x, y, w, h, efeito) {
+    const oy = fonte.oy || 0;
+    const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(oy, Math.floor(y));
+    const x1 = Math.min(fonte.width, Math.ceil(x + w)), y1 = Math.min(oy + fonte.height, Math.ceil(y + h));
+    return { fonte, sx: x0, sy: y0 - oy, x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0), efeito };
+}
+
+// "32" vira "16" no meio da contagem; "1,5", "75%" e "2 × 1" também. Texto sem número fica igual
+function contar(texto, p) {
+    texto = String(texto ?? '');
+    if (p >= 1) return texto;
+    return texto.replace(/\d+(?:[.,]\d+)?/g, m => {
+        const dec = m.match(/[.,](\d+)$/);
+        const n = parseFloat(m.replace(',', '.')) * p;
+        return dec ? n.toFixed(dec[1].length).replace('.', m.includes(',') ? ',' : '.') : String(Math.round(n));
+    });
+}
+
+// As peças de um bloco da retrospectiva. peso = quanto do tempo da cena o bloco leva para entrar
+function pecasDoBloco(tela, b, y, h, linhaH, gradeH) {
+    const R = (x, yy, w, hh, efeito) => regiao(tela, x, yy, w, hh, efeito);
+    const ladrilhos = (itens, colunas, x0, y0, largura, hh, centro = false) => {
+        const w = (largura - 14 * (colunas - 1)) / colunas;
+        return itens.map((it, i) => {
+            const x = x0 + (i % colunas) * (w + 14), yy = y0 + Math.floor(i / colunas) * (hh + 14);
+            return { x, y: yy, w, h: hh, efeito: 'pop', dur: 1, desenhar: (c, p) => retroGrade(c, [{ ...it, valor: contar(it.valor, p) }], 1, x, yy, w, hh, centro) };
+        });
+    };
+    switch (b.tipo) {
+        case 'numero':
+            return { peso: 1, itens: [{ x: M, y, w: L - 2 * M, h, efeito: 'subir', dur: 1.3, desenhar: (c, p) => retroNumero(c, { ...b, valor: contar(b.valor, p) }, y, h) }] };
+        case 'grade':
+            return { peso: 1, itens: ladrilhos(b.itens || [], b.colunas || 2, M, y, L - 2 * M, gradeH) };
+        case 'placar':
+            // O placar sobe gol a gol
+            return { peso: 1.4, itens: [{ x: M, y, w: L - 2 * M, h, efeito: 'pop', dur: 1.6,
+                desenhar: (c, p) => retroPlacar(c, { ...b, golsA: Math.floor((b.golsA || 0) * p), golsB: Math.floor((b.golsB || 0) * p) }, y, h) }] };
+        case 'barra':
+            return { peso: 0.7, itens: [R(M - 4, y, L - 2 * M + 8, h, 'esquerda')] };
+        case 'linhas': {
+            const n = (b.linhas || []).length;
+            return { peso: Math.max(1, 0.45 * n), itens: (b.linhas || []).map((_, i) =>
+                R(M - 6, y + i * (linhaH + RETRO_LINHA_ESPACO) - 6, L - 2 * M + 12, linhaH + 12, 'lado')) };
+        }
+        case 'mini': {
+            const col = b.colunas || 2, w = (L - 2 * M - 14 * (col - 1)) / col;
+            return { peso: Math.max(1, 0.3 * (b.linhas || []).length), itens: (b.linhas || []).map((_, i) =>
+                R(M + (i % col) * (w + 14) - 6, y + Math.floor(i / col) * (linhaH + RETRO_LINHA_ESPACO) - 6, w + 12, linhaH + 12, 'pop')) };
+        }
+        case 'tabela': {
+            const col = b.colunas || 1, rh = b.alturaDaLinha || TABELA_H, n = Math.ceil((b.linhas || []).length / col);
+            return { peso: Math.max(1, 0.2 * n), itens: Array.from({ length: n }, (_, i) => R(M - 4, y + i * (rh + TABELA_ESPACO) - 3, L - 2 * M + 8, rh + 6, 'lado')) };
+        }
+        case 'duelo':
+            return { peso: 1, itens: [R(M - 10, y - 10, L - 2 * M + 20, h + 20, 'pop')] };
+        case 'trilha': {
+            // Os quadradinhos acendem jogo a jogo; a legenda por último
+            const p = porFileiraDaTrilha(b), lado = ladoDaTrilha(b), n = (b.valor || '').length;
+            const itens = Array.from({ length: n }, (_, i) => ({ ...R(M + (i % p) * (lado + TRILHA_ESPACO) - 3, y + Math.floor(i / p) * (lado + TRILHA_ESPACO) - 3, lado + 6, lado + 6, 'pop'), dur: 0.3 }));
+            const fileiras = Math.ceil(n / p);
+            itens.push(R(0, y + fileiras * (lado + TRILHA_ESPACO), L, 40, 'subir'));
+            return { peso: 2, itens };
+        }
+        case 'calendario': {
+            const col = b.colunas || 3, w = (L - 2 * M - 14 * (col - 1)) / col;
+            return { peso: 2, itens: (b.meses || []).map((_, i) =>
+                R(M + (i % col) * (w + 14) - 6, y + Math.floor(i / col) * (gradeH + 14) - 6, w + 12, gradeH + 12, 'pop')) };
+        }
+        case 'craque': {
+            // A foto e o nome; os números contando; o campo e o radar; as barras crescendo
+            const perfil = temPerfil(b), topo = perfil ? CRAQUE_TOPO_COMPACTO : CRAQUE_TOPO;
+            const itens = [R(0, y - 60, L, topo + 72, 'subir')];
+            itens.push(...ladrilhos(b.itens || [], b.colunas || 3, M, y + topo + 24, L - 2 * M, gradeH, true));
+            if (perfil) {
+                const n = Math.ceil((b.itens || []).length / (b.colunas || 3));
+                const yp = y + topo + 24 + n * gradeH + (n - 1) * 14 + 24;
+                const w = (L - 2 * M - 24) / 2, hp = b.alturaPerfil || 360;
+                itens.push(R(M - 6, yp - 6, w + 12, hp + 12, 'pop'), R(M + w + 24 - 6, yp - 6, w + 12, hp + 12, 'pop'));
+                if ((b.barras || []).length) {
+                    const yb = yp + hp + 24;
+                    itens.push({ x: M, y: yb, w: L - 2 * M, h: CRAQUE_BARRAS_H, efeito: 'fade', dur: 1.4,
+                        desenhar: (c, p) => barrasDeGols(c, b.barras, b.rotulo2 || '', M, yb, L - 2 * M, CRAQUE_BARRAS_H, p) });
+                }
+            }
+            return { peso: 3, itens };
+        }
+        default:
+            return { peso: 0, itens: [] };
+    }
+}
+
+// Põe as peças no tempo: os blocos um depois do outro (cada um com o tempo do seu peso) e, dentro do bloco,
+// as peças escalonadas. Tudo entra nos primeiros ~70% da cena; o resto fica parado para dar tempo de ler.
+function agendar(grupos, duracao, inicio = 0.35) {
+    const orcamento = Math.max(1, duracao * 0.7 - inicio);
+    const soma = grupos.reduce((s, g) => s + g.peso, 0) || 1;
+    const pecas = [];
+    let t = inicio;
+    for (const g of grupos) {
+        const dg = orcamento * g.peso / soma, n = g.itens.length;
+        const passo = n > 1 ? dg * 0.75 / (n - 1) : 0;
+        g.itens.forEach((p, i) => {
+            p.t0 = t + i * passo;
+            p.dur = p.dur || Math.max(0.3, Math.min(0.7, dg * 0.5));
+            pecas.push(p);
+        });
+        t += dg;
+    }
+    return pecas;
+}
+
+// Uma imagem da retrospectiva pronta para o vídeo: o cabeçalho, a linha verde e as peças do corpo
+async function prepararCena(k, duracao) {
+    const cabeca = camada(SEGURO_TOPO + 20, SEGURO_TOPO + 285);
+    await cabecalho(cabeca.getContext('2d'), { ...k, grupo: '' });
+    const linhaVerde = camada(SEGURO_TOPO + 262, SEGURO_TOPO + 322);
+    escrever(linhaVerde.getContext('2d'), k.grupo || '', M, SEGURO_TOPO + 306, { fonte: '600 38px "Barlow"', cor: cor('--rv-destaque'), max: L - 2 * M });
+    const pecaVerde = { ...regiao(linhaVerde, 0, SEGURO_TOPO + 262, L, 60, 'subir') };
+
+    const corpo = camada(CAMADA_TOPO, CAMADA_FIM);
+    const cc = corpo.getContext('2d');
+    const grupos = [];
+    if (k.tipo === 'escalacao') {
+        // O campo; os jogadores do goleiro ao ataque; o esquema ("Esquema 4-3-3") por último
+        const jogadores = [];
+        await corpoEscalacao(cc, k, jogadores);
+        grupos.push({ peso: 0.8, itens: [{ ...regiao(corpo, 0, CAMADA_TOPO, L, CAMADA_FIM - CAMADA_TOPO, 'fade'), dur: 0.6 }] });
+        const ordem = jogadores.sort((a, b) => b.faixa - a.faixa).map(j => j.peca);
+        grupos.push({ peso: 3, itens: ordem });
+        grupos.push({ peso: 0.6, itens: [{ ...pecaVerde, efeito: 'pop', dur: 0.6 }] });
+        return { tipo: 'cartao', cabeca, pecas: agendar(grupos, duracao, 0.3), duracao };
+    }
+    await corpoRetro(cc, k, grupos);
+    const pecas = agendar(grupos.filter(g => g.itens.length), duracao);
+    pecas.push({ ...pecaVerde, t0: 0.15, dur: 0.45 });
+    return { tipo: 'cartao', cabeca, pecas, duracao };
+}
+
+// Desenha uma peça no tempo t da cena (alfa = o da cena, para a troca de cena)
+async function desenharPeca(c, p, t, alfa) {
+    if (t < p.t0) return;
+    const bruto = limitar((t - p.t0) / p.dur);
+    const e = p.efeito || 'subir';
+    const s = e === 'pop' ? comPulo(bruto) : suavizar(bruto);
+    c.save();
+    c.globalAlpha = alfa * limitar(bruto * 1.8);
+    if (e === 'subir') c.translate(0, (1 - s) * 50);
+    else if (e === 'lado') c.translate((1 - s) * 90, 0);
+    else if (e === 'pop') {
+        const k = 0.6 + 0.4 * s, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+        c.translate(cx, cy);
+        c.scale(k, k);
+        c.translate(-cx, -cy);
+    } else if (e === 'esquerda') {
+        c.globalAlpha = alfa;
+        c.beginPath();
+        c.rect(p.x, p.y, p.w * s, p.h);
+        c.clip();
+    }
+    if (p.desenhar) await p.desenhar(c, Math.min(1, suavizar(bruto)));
+    else c.drawImage(p.fonte, p.sx, p.sy, p.w, p.h, p.x, p.y, p.w, p.h);
+    c.restore();
+}
+
+async function cenaNoTempo(c, cena, t) {
+    const sai = limitar((cena.duracao - t) / 0.25), entra = limitar(t / 0.3);
+    if (cena.tipo === 'corrida') {
+        // A corrida: meio segundo parada, os jogos, e 2 s parada no fim para ver quem ganhou
+        const jogos = cena.dados.passos.length;
+        const k = (t - 0.5) / Math.max(0.5, cena.duracao - 2.5) * (jogos - 1);
+        corridaNoJogo(cena.tela.getContext('2d'), cena.dados, cena.corrida, k);
+        c.save();
+        c.globalAlpha = Math.min(sai, entra);
+        c.drawImage(cena.tela, 0, 0);
+        c.restore();
+        return;
+    }
+    c.save();
+    c.globalAlpha = sai * entra;
+    c.drawImage(cena.cabeca, 0, cena.cabeca.oy);
+    c.restore();
+    for (const p of cena.pecas) await desenharPeca(c, p, t, sai);
+}
+
+// A abertura: o logo, "RETROSPECTIVA" e o ano, enquanto toca o apito inicial
+function aberturaNoTempo(c, d, t, logo) {
+    const sai = limitar((ABERTURA - t) / 0.3);
+    const parte = (t0, dur = 0.6) => limitar((t - t0) / dur);
+    c.save();
+    const pl = parte(0.1, 0.7);
+    if (logo && pl > 0) {
+        const lado = 220 * (0.5 + 0.5 * comPulo(pl)), cx = L / 2, cy = 640;
+        c.globalAlpha = sai * limitar(pl * 2);
+        c.save();
+        c.beginPath();
+        c.roundRect(cx - lado / 2, cy - lado / 2, lado, lado, lado * 0.22);
+        c.clip();
+        c.drawImage(logo, cx - lado / 2, cy - lado / 2, lado, lado);
+        c.restore();
+    }
+    const pt = parte(0.6);
+    c.globalAlpha = sai * pt;
+    espacar(c, 10);
+    escrever(c, 'RETROSPECTIVA', L / 2, 930 + (1 - suavizar(pt)) * 50, { fonte: '700 120px "Barlow Condensed"', cor: cor('--rv-texto'), max: L - 2 * M, alinhar: 'center' });
+    espacar(c, 0);
+    const pa = parte(1.0, 0.7);
+    if (pa > 0) {
+        const k = 0.6 + 0.4 * comPulo(pa);
+        c.globalAlpha = sai * limitar(pa * 2);
+        c.save();
+        c.translate(L / 2, 1130);
+        c.scale(k, k);
+        escrever(c, d.periodo || '', 0, 110, { fonte: '700 330px "Barlow Condensed"', cor: cor('--rv-destaque'), max: L - 2 * M, alinhar: 'center' });
+        c.restore();
+    }
+    c.globalAlpha = sai * parte(1.6);
+    escrever(c, MARCA, L / 2, 1360, { fonte: '600 46px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: L - 2 * M, alinhar: 'center' });
+    c.restore();
+}
+
+// O encerramento: "FIM DE JOGO", o resumo do ano e "ATÉ 2027", com os três apitos
+function encerramentoNoTempo(c, d, t, logo) {
+    const parte = (t0, dur = 0.6) => limitar((t - t0) / dur);
+    c.save();
+    let p = parte(0.1);
+    c.globalAlpha = p;
+    espacar(c, 8);
+    escrever(c, 'FIM DE JOGO', L / 2, 800 + (1 - suavizar(p)) * 40, { fonte: '700 110px "Barlow Condensed"', cor: cor('--rv-texto'), max: L - 2 * M, alinhar: 'center' });
+    espacar(c, 0);
+    p = parte(0.6);
+    c.globalAlpha = p;
+    escrever(c, d.resumo || '', L / 2, 900, { fonte: '600 44px "Barlow"', cor: cor('--rv-texto-suave'), max: L - 2 * M, alinhar: 'center' });
+    p = parte(1.2, 0.7);
+    if (p > 0) {
+        const k = 0.6 + 0.4 * comPulo(p);
+        c.globalAlpha = limitar(p * 2);
+        c.save();
+        c.translate(L / 2, 1100);
+        c.scale(k, k);
+        escrever(c, d.ano ? `ATÉ ${d.ano + 1}` : 'ATÉ A PRÓXIMA', 0, 80, { fonte: '700 220px "Barlow Condensed"', cor: cor('--rv-destaque'), max: L - 2 * M, alinhar: 'center' });
+        c.restore();
+    }
+    p = parte(1.9);
+    if (logo && p > 0) {
+        c.globalAlpha = p;
+        c.save();
+        c.beginPath();
+        c.roundRect(L / 2 - 50, 1290, 100, 100, 22);
+        c.clip();
+        c.drawImage(logo, L / 2 - 50, 1290, 100, 100);
+        c.restore();
+    }
+    c.restore();
+}
+
+// Devolve o link do vídeo (blob:) ou null se o aparelho não grava vídeo.
+// dados: { periodo, ano, resumo, cenas: [{ chave, cartao }], corrida } (a cena "corrida" vem sem cartão)
+export async function gravarRetrospectiva(dados, progresso) {
+    if (!window.MediaRecorder || !dados || !(dados.cenas || []).length) return null;
+    const audio = await abrirAudio();
+    if (!tipoDoVideo(!!audio)) { audio?.close?.(); return null; }
+    try {
+        await carregarFontes();
+        if (progresso) progresso.textContent = 'Preparando as cenas…';
+        const fundoVideo = document.createElement('canvas');
+        fundoVideo.width = L; fundoVideo.height = A;
+        const cf = fundoVideo.getContext('2d');
+        await fundo(cf);
+        await rodape(cf);
+        const logo = await imagem(LOGO);
+
+        const cenas = [];
+        let t = ABERTURA;
+        for (const cena of dados.cenas) {
+            let pronta = null;
+            if (cena.chave === 'corrida') {
+                const corrida = dados.corrida;
+                if (!corrida || !(corrida.passos || []).length) continue;
+                const compassos = Math.max(4, Math.min(8, Math.ceil((2.5 + corrida.passos.length * 0.25) / COMPASSO)));
+                const tela = document.createElement('canvas');
+                tela.width = L; tela.height = A;
+                pronta = { tipo: 'corrida', dados: corrida, corrida: await prepararCorrida(corrida), tela, duracao: compassos * COMPASSO };
+            } else if (cena.cartao) {
+                pronta = await prepararCena(cena.cartao, (COMPASSOS_DA_CENA[cena.chave] || 2) * COMPASSO);
+            }
+            if (!pronta) continue;
+            pronta.inicio = t;
+            t += pronta.duracao;
+            cenas.push(pronta);
+        }
+        if (!cenas.length) return null;
+        const fimDasCenas = t, duracao = t + ENCERRAMENTO;
+        let som = null;
+        if (audio) { try { som = await somDaCorrida(audio.sampleRate, duracao, fimDasCenas - 0.05); } catch { som = null; } }
+
+        const tela = document.createElement('canvas');
+        tela.width = L; tela.height = A;
+        const c = tela.getContext('2d');
+        const quadro = async s => {
+            c.drawImage(fundoVideo, 0, 0);
+            if (s < ABERTURA) aberturaNoTempo(c, dados, s, logo);
+            else if (s >= fimDasCenas) encerramentoNoTempo(c, dados, s - fimDasCenas, logo);
+            else {
+                const cena = cenas.find(x => s < x.inicio + x.duracao) || cenas[cenas.length - 1];
+                await cenaNoTempo(c, cena, s - cena.inicio);
+            }
+        };
+        return await gravarTela(tela, duracao, quadro, audio, som, progresso, `retrospectiva-${dados.periodo || 'geral'}`.toLowerCase());
+    } finally { audio?.close?.(); }
 }

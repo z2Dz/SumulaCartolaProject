@@ -507,3 +507,10 @@
         top: 1rem;
     }
 }
+
+/* O botão da cartinha (do mês ou da temporada) embaixo da carta */
+.pf-cartinha {
+    display: flex;
+    justify-content: center;
+    margin: .75rem 0 .25rem;
+}

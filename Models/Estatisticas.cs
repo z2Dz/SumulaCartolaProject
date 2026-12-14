@@ -52,6 +52,8 @@ public class TelaEstatisticas
     public List<int> Anos { get; set; } = new();
     public List<JogoEstatistica> Jogos { get; set; } = new();
     public List<AtletaEstatistica> Atletas { get; set; } = new();
+    /// <summary>Se as súmulas de papel não puderam entrar: o motivo (a tela fica só com o app e mostra o aviso).</summary>
+    public string? ErroPapel { get; set; }
 }
 
 public class AtletaEstatistica

@@ -48,7 +48,6 @@
     overflow-x: auto;
     padding: 3px 2px;   /* espaço para o contorno de foco não ser cortado pela rolagem */
     scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
 }
 
     .rk-topo::-webkit-scrollbar {

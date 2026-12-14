@@ -247,6 +247,27 @@ public class ServicoSumula(Supabase.Client supabase, IJSRuntime js)
         return atleta;
     }
 
+    /// <summary>
+    /// Grava as posições na ordem escolhida (a primeira é a principal). editar_atleta e registrar_atleta guardam em
+    /// ordem alfabética; esta chamada (migração 0016) acerta a ordem depois. Devolve as posições como ficaram.
+    /// </summary>
+    public async Task<List<string>> OrdenarPosicoesAsync(Guid id, IEnumerable<string> posicoes)
+    {
+        try
+        {
+            var t = await ChamarAsync("ordenar_posicoes_atleta", new()
+            {
+                ["p_atleta"] = id,
+                ["p_posicoes"] = posicoes.ToList()
+            });
+            return (t as JArray)?.Select(x => (string?)x ?? "").Where(x => x != "").ToList() ?? posicoes.ToList();
+        }
+        catch (ErroAdminException ex) when (ex.Message.Contains("ordenar_posicoes_atleta") || ex.Message.Contains("PGRST202"))
+        {
+            throw new ErroAdminException("O atleta foi salvo, mas a ordem das posições precisa da migração 0016 no Supabase.");
+        }
+    }
+
     // ----- Ordem de chegada e súmula -----
     /// <summary>Salva a ordem de chegada. O banco também coloca os atletas na súmula, no time escolhido.</summary>
     public Task SalvarChegadaAsync(Guid partidaId, IEnumerable<ChegadaItem> emOrdem) =>

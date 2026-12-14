@@ -805,10 +805,148 @@
 }
 
 /* Os resumos: último jogo, mês ou temporada */
+/* As abas (com rolagem de lado no celular) e o "?" com o que cada imagem mostra */
+.retro-modos-linha {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    margin: .2rem 0 .6rem;
+}
+
+    .retro-modos-linha .retro-modos {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+    }
+
+.retro-ajuda {
+    max-height: 40vh;
+    overflow-y: auto;
+    margin: 0 0 .7rem;
+    padding: .6rem .8rem;
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .03);
+    font-size: .82rem;
+}
+
+    .retro-ajuda dt {
+        margin-top: .45rem;
+        color: var(--acento);
+        font-weight: 700;
+    }
+
+        .retro-ajuda dt:first-child { margin-top: 0; }
+
+    .retro-ajuda dd {
+        margin: .1rem 0 0;
+        color: var(--texto-suave, #9fb0a8);
+    }
+
+/* O popup do "?" dos resumos: por cima da janela dos resumos */
+.retro-ajuda-fundo {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, .55);
+}
+
+.retro-ajuda-janela {
+    width: min(30rem, 100%);
+    max-height: 85dvh;
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+    padding: 1rem 1.1rem;
+    border-radius: 16px;
+    background: var(--cartao);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+    .retro-ajuda-janela .previa-topo h3 { margin: 0; font-size: 1rem; }
+
+    .retro-ajuda-janela .retro-ajuda {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        margin: 0;
+        font-size: .88rem;
+    }
+
+    .retro-ajuda-janela > .botao { align-self: stretch; }
+
+/* O vídeo da corrida da artilharia (aba Vídeo) */
+.retro-video {
+    margin-top: .4rem;
+    display: grid;
+    gap: .5rem;
+    justify-items: center;
+    text-align: center;
+}
+
+    .retro-video h4 { margin: 0; }
+
+.retro-video-opcao {
+    width: 100%;
+    display: grid;
+    gap: .4rem;
+    justify-items: center;
+    padding: .8rem;
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .03);
+}
+
+    .retro-video-opcao p { margin: 0; }
+
+.retro-video-previa {
+    width: min(100%, 260px);
+    aspect-ratio: 9 / 16;
+    border-radius: 12px;
+    background: #000;
+}
+
+/* Cartinhas: a busca e a lista de atletas para marcar */
+.retro-busca {
+    width: 100%;
+    margin-bottom: .5rem;
+}
+
+.retro-atletas {
+    max-height: 45vh;
+    overflow-y: auto;
+    margin: 0 0 .7rem;
+    padding: 0;
+    list-style: none;
+}
+
+    .retro-atletas label {
+        display: flex;
+        align-items: center;
+        gap: .55rem;
+        padding: .45rem .5rem;
+        border-radius: 10px;
+        cursor: pointer;
+    }
+
+        .retro-atletas label.on { background: rgba(25, 201, 138, .12); }
+
+        .retro-atletas label span { flex: 1; }
+
+.retro-voltar {
+    margin-bottom: .5rem;
+}
+
 .retro-modos {
     display: grid;
-    grid-template-columns: repeat(4, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
     justify-content: space-between;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: .2rem;
     margin: .2rem 0 .6rem;
     padding: .25rem;
