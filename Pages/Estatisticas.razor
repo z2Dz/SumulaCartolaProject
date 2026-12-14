@@ -3,7 +3,6 @@
 @using System.Globalization
 @inject ServicoEstatisticas Servico
 @inject ServicoHistorico Historico
-@inject ServicoTemporada ServicoTemp
 @inject AuthenticationStateProvider Autenticacao
 @inject NavigationManager Nav
 @inject ServicoVotacao Votacao
@@ -699,12 +698,9 @@
             }
             else if (retroModo == ModoResumo.Listas)
             {
-                // As listas completas do período escolhido. Os cartões saem do resumo da temporada (todas as súmulas
-                // do ano, como a coluna de cartões da tela de Gols); se ele falhar, das súmulas da tela
-                List<ResumoTemporada>? resumoDoAno = null;
-                if (retroAno is { } anoDoResumo)
-                    try { resumoDoAno = await ServicoTemp.ResumoAsync(anoDoResumo); } catch { }
-                retroImagens = CalculoDaRetrospectiva.MontarListas(tela, retroAno, resumoDoAno);
+                // A artilharia e os cartões completos do período escolhido, com os números da Temporada
+                // (súmulas do app + jogos de papel + totais digitados pelo admin)
+                retroImagens = CalculoDaRetrospectiva.MontarListas(await Servico.ListasAsync(retroAno), retroAno);
                 var periodo = retroAno?.ToString() ?? "Geral";
                 // A data em que foi gerada no topo ("Listas · 14/12/2026"); de outro ano ou do Geral, o período junto
                 var hoje = DateTime.Now;
