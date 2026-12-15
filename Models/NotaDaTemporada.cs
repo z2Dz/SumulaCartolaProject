@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 
 namespace SumulaCartolaProject.Models;
 
@@ -213,8 +213,10 @@ public static class NotaDaTemporada
     // passes, faltas e defesas só existem nos últimos jogos e a nota de cima seria injusta com quem jogou desde o
     // começo). Conta só o que existe em TODOS os jogos: gols, vitórias, derrotas e cartões.
     //   Pontos = 2 × gols + 1 × vitórias − 1 × derrotas − 0,4 × amarelos − 0,6 × azuis − 1,5 × vermelhos
-    //   Nota   = 5 + 5 × (0,6 × desempenho + 0,4 × temporada), comparado só com quem tem a mesma posição principal
-    //            e o mínimo de jogos (goleiro: todos que jogaram). Jogos neutros: metade da média de quem tem o mínimo.
+    //   Nota   = 5 + 5 × (0,35 × desempenho + 0,25 × temporada + 0,4 × presença), comparado só com quem tem a mesma
+    //            posição principal e o mínimo de jogos (goleiro: todos que jogaram). Jogos neutros: metade da média de
+    //            quem tem o mínimo. Presença = os jogos dele ÷ os de quem mais jogou no grupo: privilegia quem não
+    //            abandona a pelada.
     // =================================================================
     public static readonly IReadOnlyDictionary<string, double> PesosBasicos = new Dictionary<string, double>
     {
@@ -224,6 +226,7 @@ public static class NotaDaTemporada
         [LancesSumula.Vermelho] = -1.5,
     };
     public const double PesoVitoria = 1.0, PesoDerrota = -1.0;
+    public const double BasicoDesempenho = 0.35, BasicoTemporada = 0.25, BasicoPresenca = 0.4;
 
     private static double PontosBasicos(AtletaEstatistica a) =>
         PesosBasicos.Sum(p => a.Lance(p.Key) * p.Value) + PesoVitoria * a.Vitorias + PesoDerrota * a.Derrotas;
@@ -254,7 +257,9 @@ public static class NotaDaTemporada
         var maior = grupo.Max(a => Math.Max(0, PontosBasicos(a)));
         var temporada = maior > 0 ? Math.Max(0, PontosBasicos(eu)) / maior : 0;
 
-        var nota = Math.Round(Math.Clamp(Base + 5 * (PesoDesempenho * desempenho + (1 - PesoDesempenho) * temporada), 3, 10), 1);
+        var presenca = (double)eu.Jogos / Math.Max(1, grupo.Max(a => a.Jogos));
+
+        var nota = Math.Round(Math.Clamp(Base + 5 * (BasicoDesempenho * desempenho + BasicoTemporada * temporada + BasicoPresenca * presenca), 3, 10), 1);
         guardadas[chave] = nota;
         return nota;
     }

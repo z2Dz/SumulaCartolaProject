@@ -386,7 +386,7 @@ public static class CalculoDaRetrospectiva
         [("GOL", "Goleiros"), ("ZAG", "Zagueiros"), ("LAT", "Laterais"), ("MEI", "Meias"), ("ATA", "Atacantes")];
 
     // Os anos em que desarmes, passes, faltas e defesas só começaram a ser marcados no fim do ano: neles o Top 5 e a
-    // seleção usam a NOTA BÁSICA (NotaDaTemporada.NaPosicaoBasica: gols, vitórias, derrotas e cartões), pedem um
+    // seleção usam a NOTA BÁSICA (NotaDaTemporada.NaPosicaoBasica: gols, vitórias, derrotas, cartões e presença), pedem um
     // mínimo de 20 jogos e, nos goleiros, quem mais jogou vem primeiro. Assim quem jogou desde o começo do ano não
     // perde para quem só jogou depois que os lances finos passaram a contar.
     private static readonly HashSet<int> AnosSoComOBasico = [2026];
@@ -477,7 +477,7 @@ public static class CalculoDaRetrospectiva
             yield return new ImagemRetro($"top-{sigla.ToLowerInvariant()}", $"Top 5 · {plural}", $"Os melhores do {d.Unidade} · por posição",
                 $"Top {top.Count} · {plural}", [new BlocoRetro("linhas", Linhas: linhas)], (top.Any(x => x.Nivel > 0) ? "pela posição principal, completado pela 2ª e 3ª" : "pela posição principal")
                     + (sigla == "GOL" ? (basico ? " · todos que jogaram · quem mais jogou primeiro" : " · todos que jogaram")
-                        : $" · mín. {MinJogosDoTop(d)} jogos" + (basico ? " · gols, vitórias, derrotas e cartões" : "")));
+                        : $" · mín. {MinJogosDoTop(d)} jogos" + (basico ? " · gols, vitórias, derrotas, cartões e presença" : "")));
         }
     }
 
