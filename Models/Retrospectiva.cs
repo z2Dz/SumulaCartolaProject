@@ -139,7 +139,10 @@ public static class CalculoDaRetrospectiva
                 }
             // Para média e aproveitamento: um mínimo de jogos (5, ou um quarto dos jogos do período)
             // (no mês: 2, ou metade dos jogos do mês)
-            MinJogos = Mes is null ? Math.Max(5, (int)Math.Round(Jogos.Count * 0.25)) : Math.Max(2, (int)Math.Round(Jogos.Count * 0.5));
+            // (nos anos só com o básico, como 2026: 20 jogos no ano, para valer quem jogou o ano todo; o Top 5 e a seleção pedem 25)
+            MinJogos = Mes is null
+                ? (ano is { } esse && AnosSoComOBasico.Contains(esse) ? MinJogosDoAno : Math.Max(5, (int)Math.Round(Jogos.Count * 0.25)))
+                : Math.Max(2, (int)Math.Round(Jogos.Count * 0.5));
 
             // Estreia: o primeiro jogo da vida (todas as temporadas) é deste ano
             if (ano is { } a && todas is not null)
@@ -391,6 +394,8 @@ public static class CalculoDaRetrospectiva
     // perde para quem só jogou depois que os lances finos passaram a contar.
     private static readonly HashSet<int> AnosSoComOBasico = [2026];
     private const int MinJogosDoBasico = 25;
+    /// <summary>O mínimo de jogos das outras imagens (craque, médias, pé quente, pé frio...) nesses anos.</summary>
+    private const int MinJogosDoAno = 20;
     private static bool SoOBasico(Dados d) => d.Mes is null && d.Ano is { } a && AnosSoComOBasico.Contains(a);
     private static int MinJogosDoTop(Dados d) => SoOBasico(d) ? MinJogosDoBasico : d.MinJogos;
 
