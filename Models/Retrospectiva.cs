@@ -385,9 +385,29 @@ public static class CalculoDaRetrospectiva
     private static readonly (string Sigla, string Plural)[] PosicoesDoTop =
         [("GOL", "Goleiros"), ("ZAG", "Zagueiros"), ("LAT", "Laterais"), ("MEI", "Meias"), ("ATA", "Atacantes")];
 
-    private static IEnumerable<ImagemRetro?> TopPorPosicao(Dados d)
+    // Os anos em que desarmes, passes, faltas e defesas só começaram a ser marcados no fim do ano: neles o Top 5 e a
+    // seleção usam a NOTA BÁSICA (NotaDaTemporada.NaPosicaoBasica: gols, vitórias, derrotas e cartões), pedem um
+    // mínimo de 20 jogos e, nos goleiros, quem mais jogou vem primeiro. Assim quem jogou desde o começo do ano não
+    // perde para quem só jogou depois que os lances finos passaram a contar.
+    private static readonly HashSet<int> AnosSoComOBasico = [2026];
+    private const int MinJogosDoBasico = 20;
+    private static bool SoOBasico(Dados d) => d.Mes is null && d.Ano is { } a && AnosSoComOBasico.Contains(a);
+    private static int MinJogosDoTop(Dados d) => SoOBasico(d) ? MinJogosDoBasico : d.MinJogos;
+
+    private static double NotaNaPosicao(Dados d, AtletaEstatistica a, string sigla) =>
+        (SoOBasico(d) ? NotaDaTemporada.NaPosicaoBasica(d.Tela, a, sigla, MinJogosDoBasico) : NotaDaTemporada.NaPosicao(d.Tela, a, sigla)) ?? 0;
+
+    /// <summary>A ordem dentro de uma lista do Top 5: a maior nota (no básico, o goleiro que mais jogou) primeiro.</summary>
+    private static IEnumerable<(AtletaEstatistica A, double Nota, int Nivel)> Ordem(Dados d, string sigla,
+        IEnumerable<(AtletaEstatistica A, double Nota, int Nivel)> lista) =>
+        sigla == "GOL" && SoOBasico(d)
+            ? lista.OrderByDescending(x => x.A.Jogos).ThenByDescending(x => x.Nota).ThenBy(x => x.A.Nome)
+            : lista.OrderByDescending(x => x.Nota).ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome);
+
+    /// <summary>As listas do Top 5 de cada posição (GOL, ZAG, LAT, MEI, ATA), já em ordem. A seleção sai daqui.</summary>
+    private static Dictionary<string, List<(AtletaEstatistica A, double Nota, int Nivel)>> ListasDoTop(Dados d)
     {
-        var cores = new[] { "#F5C518", "#C9D4CE", "#C98A4B" };
+        var minimo = MinJogosDoTop(d);
         // Os candidatos com as posições em ordem (até 3; técnico não conta).
         // O mínimo de jogos não vale para goleiro (são poucos): para a lista de goleiros basta ter jogado
         var candidatos = d.Jogaram.Where(a => a.Jogos > 0)
@@ -401,18 +421,25 @@ public static class CalculoDaRetrospectiva
             foreach (var (sigla, _) in PosicoesDoTop)
             {
                 var l = listas[sigla];
-                var daVez = candidatos
-                    .Where(x => !usados.Contains(x.A.AtletaId) && x.Pos.Count > nivel && x.Pos[nivel] == sigla
-                                && (sigla == "GOL" || x.A.Jogos >= d.MinJogos))
-                    .Select(x => (x.A, Nota: NotaDaTemporada.NaPosicao(d.Tela, x.A, sigla) ?? 0))
-                    .OrderByDescending(x => x.Nota).ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome)
+                var daVez = Ordem(d, sigla, candidatos
+                        .Where(x => !usados.Contains(x.A.AtletaId) && x.Pos.Count > nivel && x.Pos[nivel] == sigla
+                                    && (sigla == "GOL" || x.A.Jogos >= minimo))
+                        .Select(x => (x.A, Nota: NotaNaPosicao(d, x.A, sigla), Nivel: nivel)))
                     .Take(Math.Max(0, 5 - l.Count)).ToList();
                 foreach (var x in daVez)
                 {
-                    l.Add((x.A, x.Nota, nivel));
+                    l.Add(x);
                     usados.Add(x.A.AtletaId);
                 }
             }
+        return listas.ToDictionary(kv => kv.Key, kv => Ordem(d, kv.Key, kv.Value).ToList());
+    }
+
+    private static IEnumerable<ImagemRetro?> TopPorPosicao(Dados d)
+    {
+        var cores = new[] { "#F5C518", "#C9D4CE", "#C98A4B" };
+        var listas = ListasDoTop(d);
+        var basico = SoOBasico(d);
 
         // Os gols que o time sofreu por jogo, com ele em campo (a defesa: goleiro, zagueiro, lateral)
         string SofridosPorJogo(Guid id)
@@ -426,14 +453,17 @@ public static class CalculoDaRetrospectiva
         string[] nomesDoNivel = ["", "2ª posição · ", "3ª posição · "];
         foreach (var (sigla, plural) in PosicoesDoTop)
         {
-            var top = listas[sigla].OrderByDescending(x => x.Nota).ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome).ToList();
+            var top = listas[sigla];
             if (top.Count == 0) continue;
             var linhas = top.Select((x, i) =>
             {
                 var a = x.A;
                 string Lance(string chave, string nome) => $"{a.Lance(chave)} {nome}";
                 // O número que mais diz da posição embaixo do nome
-                var detalhe = sigla switch
+                // No básico (2026): só o que a nota conta, igual para todas as posições
+                var detalhe = basico
+                    ? $"{a.Jogos} jogos · {Lance(LancesSumula.Gol, "gols")} · {a.Vitorias}V {a.Empates}E {a.Derrotas}D"
+                    : sigla switch
                 {
                     "GOL" => $"{a.Jogos} jogos · {Lance(LancesSumula.Defesa, "defesas")}{SofridosPorJogo(a.AtletaId)}",
                     "ZAG" or "LAT" => $"{a.Jogos} jogos · {Lance(LancesSumula.Desarme, "desarmes")}{SofridosPorJogo(a.AtletaId)}",
@@ -446,7 +476,8 @@ public static class CalculoDaRetrospectiva
             }).ToList();
             yield return new ImagemRetro($"top-{sigla.ToLowerInvariant()}", $"Top 5 · {plural}", $"Os melhores do {d.Unidade} · por posição",
                 $"Top {top.Count} · {plural}", [new BlocoRetro("linhas", Linhas: linhas)], (top.Any(x => x.Nivel > 0) ? "pela posição principal, completado pela 2ª e 3ª" : "pela posição principal")
-                    + (sigla == "GOL" ? " · todos que jogaram" : $" · mín. {d.MinJogos} jogos"));
+                    + (sigla == "GOL" ? (basico ? " · todos que jogaram · quem mais jogou primeiro" : " · todos que jogaram")
+                        : $" · mín. {MinJogosDoTop(d)} jogos" + (basico ? " · gols, vitórias, derrotas e cartões" : "")));
         }
     }
 
@@ -594,40 +625,29 @@ public static class CalculoDaRetrospectiva
     }
 
     // ---------------------------------------------------------------
-    // A seleção do ano: os 11 de maior nota, cada um na sua posição, no esquema que rende mais.
-    // Para cada esquema do app (Tatica.Todas, menos o 4-2-4), os atletas entram do maior para o menor na
-    // nota, numa vaga livre de uma das posições dele (a principal primeiro). O esquema é escolhido comparando
-    // cada um com a MÉDIA DA POSIÇÃO dele: como o gol pesa muito na nota, atacante tem nota maior que
-    // zagueiro e, somando a nota pura, sempre ganhava o esquema com mais atacantes. Assim, uma vaga a mais
-    // numa posição só vale se o atleta que entra nela é bom PARA AQUELA POSIÇÃO.
-    // Vaga sem ninguém pesa como 5 abaixo da média. Só entra quem jogou o mínimo de jogos.
+    // A seleção do ano: os primeiros do TOP 5 DE CADA POSIÇÃO (ListasDoTop), no esquema que rende mais.
+    // Para cada esquema do app (Tatica.Todas, menos o 4-2-4), cada posição pega os N primeiros da lista dela
+    // (N = quantos o esquema pede). Como a nota do Top 5 já compara o atleta só com quem joga na mesma posição,
+    // dá para somar as notas: ganha o esquema de maior soma. Vaga sem ninguém tira 5.
+    // Mínimo de jogos e nota: os mesmos do Top 5 (em 2026, a nota básica e 20 jogos; goleiro: quem mais jogou).
     // ---------------------------------------------------------------
     private static ImagemRetro? Selecao(Dados d)
     {
-        var candidatos = d.Jogaram.Where(a => a.Jogos >= d.MinJogos && a.Posicoes.Count > 0)
-            .Select(a => (A: a, Nota: NotaDaTemporada.Do(d.Tela, a) ?? 0,
-                Pos: a.Posicoes.Select(Posicao).Where(p => p is not null).Select(p => p!.Value).Distinct().ToList()))
-            .Where(x => x.Pos.Count > 0)
-            .OrderByDescending(x => x.Nota).ThenByDescending(x => x.A.Jogos).ThenBy(x => x.A.Nome).ToList();
-        if (candidatos.Count < 6) return null;
-
-        var mediaDaPosicao = new Dictionary<PosicaoCampo, double>();
-        foreach (var p in new[] { PosicaoCampo.Goleiro, PosicaoCampo.Lateral, PosicaoCampo.Zagueiro, PosicaoCampo.Meia, PosicaoCampo.Atacante })
+        // Os escolhidos saem do Top 5 de cada posição: os primeiros de cada lista, quantos o esquema pedir
+        var listas = ListasDoTop(d);
+        if (listas.Values.Sum(l => l.Count) < 6) return null;
+        var siglas = new Dictionary<PosicaoCampo, string>
         {
-            var daqui = candidatos.Where(x => x.Pos.Contains(p)).Select(x => x.Nota).ToList();
-            mediaDaPosicao[p] = daqui.Count > 0 ? daqui.Average() : 0;
-        }
+            [PosicaoCampo.Goleiro] = "GOL", [PosicaoCampo.Lateral] = "LAT", [PosicaoCampo.Zagueiro] = "ZAG",
+            [PosicaoCampo.Meia] = "MEI", [PosicaoCampo.Atacante] = "ATA",
+        };
 
+        // O esquema: o de maior soma de notas (as notas já são comparadas dentro da posição); vaga vazia tira 5
         (Tatica T, Dictionary<PosicaoCampo, List<(AtletaEstatistica A, double Nota)>> Vagas, double Soma)? melhor = null;
         foreach (var t in Tatica.Todas.Where(t => t.Nome != "4-2-4"))
         {
-            var vagas = new Dictionary<PosicaoCampo, List<(AtletaEstatistica A, double Nota)>>();
-            foreach (var p in new[] { PosicaoCampo.Goleiro, PosicaoCampo.Lateral, PosicaoCampo.Zagueiro, PosicaoCampo.Meia, PosicaoCampo.Atacante })
-                vagas[p] = new();
-            foreach (var x in candidatos)
-                foreach (var p in x.Pos)
-                    if (vagas[p].Count < t.Qtd(p)) { vagas[p].Add((x.A, x.Nota)); break; }
-            var soma = vagas.Sum(kv => kv.Value.Sum(v => v.Nota - mediaDaPosicao[kv.Key]) - 5 * (t.Qtd(kv.Key) - kv.Value.Count));
+            var vagas = siglas.ToDictionary(kv => kv.Key, kv => listas[kv.Value].Take(t.Qtd(kv.Key)).Select(x => (x.A, x.Nota)).ToList());
+            var soma = vagas.Sum(kv => kv.Value.Sum(v => v.Nota) - 5 * (t.Qtd(kv.Key) - kv.Value.Count));
             if (melhor is null || soma > melhor.Value.Soma + 1e-9) melhor = (t, vagas, soma);
         }
         var (tat, escolhidos, total) = melhor!.Value;
@@ -664,7 +684,8 @@ public static class CalculoDaRetrospectiva
         var nome = d.Mes is null ? "Seleção do ano" : "Seleção do mês";
         return new ImagemRetro("selecao", nome, $"Esquema {tat.Nome}", nome, new(), null,
             new CampoNoCartao(faixas, null, null, null, alturas),
-            $"Nota média {N(onze.Average(v => v.Nota), "0.0")} · quem jogou {d.MinJogos} jogos ou mais");
+            $"Nota média {N(onze.Average(v => v.Nota), "0.0")} · os primeiros do Top 5 de cada posição · mín. {MinJogosDoTop(d)} jogos"
+                + (SoOBasico(d) ? " (goleiro: quem mais jogou)" : ""));
     }
 
     private static PosicaoCampo? Posicao(string sigla) => PosicoesAtleta.Sigla(sigla) switch
