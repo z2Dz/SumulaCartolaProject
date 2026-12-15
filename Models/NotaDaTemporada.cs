@@ -208,6 +208,62 @@ public static class NotaDaTemporada
         return Math.Round(Math.Clamp(nota, 3, 10), 1);
     }
 
+    // =================================================================
+    // A NOTA BÁSICA NA POSIÇÃO (só nos anos em que os lances finos começaram no meio do ano, como 2026: desarmes,
+    // passes, faltas e defesas só existem nos últimos jogos e a nota de cima seria injusta com quem jogou desde o
+    // começo). Conta só o que existe em TODOS os jogos: gols, vitórias, derrotas e cartões.
+    //   Pontos = 2 × gols + 1 × vitórias − 1 × derrotas − 0,4 × amarelos − 0,6 × azuis − 1,5 × vermelhos
+    //   Nota   = 5 + 5 × (0,3 × desempenho + 0,2 × temporada + 0,5 × presença), comparado só com quem tem a mesma
+    //            posição principal e o mínimo de jogos (goleiro: todos que jogaram). Jogos neutros: metade da média de
+    //            quem tem o mínimo. Presença = os jogos dele ÷ os de quem mais jogou no grupo: privilegia quem não
+    //            abandona a pelada.
+    // =================================================================
+    public static readonly IReadOnlyDictionary<string, double> PesosBasicos = new Dictionary<string, double>
+    {
+        [LancesSumula.Gol] = 2.0,
+        [LancesSumula.Amarelo] = -0.4,
+        [LancesSumula.Azul] = -0.6,
+        [LancesSumula.Vermelho] = -1.5,
+    };
+    public const double PesoVitoria = 1.0, PesoDerrota = -1.0;
+    public const double BasicoDesempenho = 0.3, BasicoTemporada = 0.2, BasicoPresenca = 0.5;
+
+    private static double PontosBasicos(AtletaEstatistica a) =>
+        PesosBasicos.Sum(p => a.Lance(p.Key) * p.Value) + PesoVitoria * a.Vitorias + PesoDerrota * a.Derrotas;
+
+    private static readonly ConditionalWeakTable<TelaEstatisticas, Dictionary<(string Sigla, int Min, Guid Id), double>> GuardadasBasicas = new();
+
+    /// <summary>A nota básica (uma casa) do atleta na posição, com o mínimo de jogos. null = sem jogo no período.</summary>
+    public static double? NaPosicaoBasica(TelaEstatisticas tela, AtletaEstatistica eu, string sigla, int minJogos)
+    {
+        if (eu.Jogos == 0) return null;
+        var guardadas = GuardadasBasicas.GetValue(tela, _ => new());
+        var chave = (sigla, minJogos, eu.AtletaId);
+        if (guardadas.TryGetValue(chave, out var pronta)) return pronta;
+
+        var grupo = tela.Atletas.Where(a => a.Jogos > 0 && (sigla == "GOL" || a.Jogos >= minJogos)
+                                            && PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault()) == sigla).ToList();
+        if (!grupo.Any(a => a.AtletaId == eu.AtletaId)) grupo.Add(eu);
+
+        var comMinimo = tela.Atletas.Where(a => a.Jogos > 0 && a.Jogos >= minJogos).ToList();
+        var neutros = comMinimo.Count == 0 ? MinimoDeJogosNeutros
+            : Math.Max(MinimoDeJogosNeutros, (int)Math.Round(comMinimo.Average(a => a.Jogos) / 2));
+        var media = grupo.Sum(PontosBasicos) / Math.Max(1, grupo.Sum(a => a.Jogos));
+        var porJogo = grupo.ToDictionary(a => a.AtletaId, a => (PontosBasicos(a) + media * neutros) / (a.Jogos + neutros));
+        var meu = porJogo[eu.AtletaId];
+        var abaixo = porJogo.Values.Count(v => v < meu - 1e-9);
+        var empates = porJogo.Values.Count(v => Math.Abs(v - meu) <= 1e-9) - 1;
+        var desempenho = Colocacao(abaixo, empates, porJogo.Count);
+        var maior = grupo.Max(a => Math.Max(0, PontosBasicos(a)));
+        var temporada = maior > 0 ? Math.Max(0, PontosBasicos(eu)) / maior : 0;
+
+        var presenca = (double)eu.Jogos / Math.Max(1, grupo.Max(a => a.Jogos));
+
+        var nota = Math.Round(Math.Clamp(Base + 5 * (BasicoDesempenho * desempenho + BasicoTemporada * temporada + BasicoPresenca * presenca), 3, 10), 1);
+        guardadas[chave] = nota;
+        return nota;
+    }
+
     /// <summary>A faixa de cor da nota (classe CSS): azul 9+, verde 8+, verde-claro 7+, amarelo 6,5+, laranja 6+, vermelho.</summary>
     public static string Faixa(double nota) => nota switch
     {
