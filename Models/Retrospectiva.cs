@@ -387,10 +387,10 @@ public static class CalculoDaRetrospectiva
 
     // Os anos em que desarmes, passes, faltas e defesas só começaram a ser marcados no fim do ano: neles o Top 5 e a
     // seleção usam a NOTA BÁSICA (NotaDaTemporada.NaPosicaoBasica: gols, vitórias, derrotas, cartões e presença), pedem um
-    // mínimo de 20 jogos e, nos goleiros, quem mais jogou vem primeiro. Assim quem jogou desde o começo do ano não
+    // mínimo de 25 jogos e, nos goleiros, quem mais jogou vem primeiro. Assim quem jogou desde o começo do ano não
     // perde para quem só jogou depois que os lances finos passaram a contar.
     private static readonly HashSet<int> AnosSoComOBasico = [2026];
-    private const int MinJogosDoBasico = 20;
+    private const int MinJogosDoBasico = 25;
     private static bool SoOBasico(Dados d) => d.Mes is null && d.Ano is { } a && AnosSoComOBasico.Contains(a);
     private static int MinJogosDoTop(Dados d) => SoOBasico(d) ? MinJogosDoBasico : d.MinJogos;
 
@@ -629,7 +629,7 @@ public static class CalculoDaRetrospectiva
     // Para cada esquema do app (Tatica.Todas, menos o 4-2-4), cada posição pega os N primeiros da lista dela
     // (N = quantos o esquema pede). Como a nota do Top 5 já compara o atleta só com quem joga na mesma posição,
     // dá para somar as notas: ganha o esquema de maior soma. Vaga sem ninguém tira 5.
-    // Mínimo de jogos e nota: os mesmos do Top 5 (em 2026, a nota básica e 20 jogos; goleiro: quem mais jogou).
+    // Mínimo de jogos e nota: os mesmos do Top 5 (em 2026, a nota básica e 25 jogos; goleiro: quem mais jogou).
     // ---------------------------------------------------------------
     private static ImagemRetro? Selecao(Dados d)
     {
