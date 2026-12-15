@@ -213,7 +213,7 @@ public static class NotaDaTemporada
     // passes, faltas e defesas só existem nos últimos jogos e a nota de cima seria injusta com quem jogou desde o
     // começo). Conta só o que existe em TODOS os jogos: gols, vitórias, derrotas e cartões.
     //   Pontos = 2 × gols + 1 × vitórias − 1 × derrotas − 0,4 × amarelos − 0,6 × azuis − 1,5 × vermelhos
-    //   Nota   = 5 + 5 × (0,35 × desempenho + 0,25 × temporada + 0,4 × presença), comparado só com quem tem a mesma
+    //   Nota   = 5 + 5 × (0,3 × desempenho + 0,2 × temporada + 0,5 × presença), comparado só com quem tem a mesma
     //            posição principal e o mínimo de jogos (goleiro: todos que jogaram). Jogos neutros: metade da média de
     //            quem tem o mínimo. Presença = os jogos dele ÷ os de quem mais jogou no grupo: privilegia quem não
     //            abandona a pelada.
@@ -226,7 +226,7 @@ public static class NotaDaTemporada
         [LancesSumula.Vermelho] = -1.5,
     };
     public const double PesoVitoria = 1.0, PesoDerrota = -1.0;
-    public const double BasicoDesempenho = 0.35, BasicoTemporada = 0.25, BasicoPresenca = 0.4;
+    public const double BasicoDesempenho = 0.3, BasicoTemporada = 0.2, BasicoPresenca = 0.5;
 
     private static double PontosBasicos(AtletaEstatistica a) =>
         PesosBasicos.Sum(p => a.Lance(p.Key) * p.Value) + PesoVitoria * a.Vitorias + PesoDerrota * a.Derrotas;
