@@ -525,12 +525,7 @@
         {
             var doGrupo = tabela.Where(l => PosicaoDe(EstDe(l)) == sigla).ToList();
             if (doGrupo.Count == 0) continue;
-            var valores = doGrupo.Select(l => ValorOrdem(l, ResumoDe(l, porAtleta))).ToList();
-            var linhas = doGrupo.Select((l, i) => l with
-            {
-                Posicao = 1 + valores.Count(v => v is not null && (valores[i] is null || (ordemDesc ? v > valores[i] : v < valores[i])))
-            }).ToList();
-            secoes.Add(new Secao(nome, linhas));
+            secoes.Add(new Secao(nome, Classificar(doGrupo, porAtleta)));
         }
         return secoes;
     }
@@ -560,24 +555,49 @@
         };
     }
 
-    // Linhas na ordem escolhida. A posição (#) acompanha o critério: empates dividem a mesma posição.
-    // Cards (artilheiro, totais) continuam usando Linhas, sempre por gols.
-    List<LinhaRanking> LinhasTabela(Dictionary<Guid, ResumoTemporada> porAtleta)
+    // Linhas na ordem escolhida. A posição (#) acompanha o critério e os desempates (Criterios): só divide a
+    // posição quem empata em tudo. Cards (artilheiro, totais) continuam usando Linhas, sempre por gols.
+    List<LinhaRanking> LinhasTabela(Dictionary<Guid, ResumoTemporada> porAtleta) => Classificar(Linhas, porAtleta);
+
+    // Os critérios, na ordem: o valor escolhido e os desempates (nos desempates, maior = melhor; null = sem o dado).
+    // Por nota: mais jogos (quem não abandona a pelada), depois mais gols.
+    // Por gols e pelas outras colunas: menos jogos (a melhor média), depois a maior nota.
+    // Por jogos: a maior nota, depois mais gols.
+    double?[] Criterios(LinhaRanking l, ResumoTemporada? r)
     {
-        var baseL = Linhas;
-        if (ordem == "col" && coluna == "gols" && ordemDesc) return baseL;
-
-        var q = baseL.Select(l => (L: l, V: ValorOrdem(l, ResumoDe(l, porAtleta)))).ToList();
-        var ord = (ordemDesc
-                ? q.OrderBy(x => x.V is null).ThenByDescending(x => x.V ?? 0)
-                : q.OrderBy(x => x.V is null).ThenBy(x => x.V ?? 0))
-            .ThenByDescending(x => x.L.Gols).ThenBy(x => x.L.Nome)
-            .ToList();
-
-        return ord.Select(x => x.L with
+        var est = EstDe(l);
+        var v = ValorOrdem(l, r);
+        // Fora da temporada atual (outros anos, histórico) não há os números do período: só o valor
+        if (!EhTemporadaAtual) return [v];
+        var jogos = JogosDe(r, est);
+        return ordem switch
         {
-            Posicao = 1 + ord.Count(y => y.V is not null && (x.V is null || y.V > x.V))
-        }).ToList();
+            "nota" => [v, jogos, l.Gols],
+            "j" => [v, NotaDe(est), l.Gols],
+            _ => [v, jogos is int j ? -j : null, NotaDe(est)],
+        };
+    }
+
+    // < 0: a vem antes de b. O primeiro critério segue a direção escolhida; os desempates, sempre o melhor antes.
+    // Sem o dado (null) fica depois, em qualquer direção.
+    int Comparar(double?[] a, double?[] b)
+    {
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (a[i] is not double x) { if (b[i] is null) continue; return 1; }
+            if (b[i] is not double y) return -1;
+            if (x == y) continue;
+            var maiorPrimeiro = i > 0 || ordemDesc;
+            return (x > y) == maiorPrimeiro ? -1 : 1;
+        }
+        return 0;
+    }
+
+    List<LinhaRanking> Classificar(List<LinhaRanking> linhas, Dictionary<Guid, ResumoTemporada> porAtleta)
+    {
+        var q = linhas.Select(l => (L: l, C: Criterios(l, ResumoDe(l, porAtleta)))).ToList();
+        q.Sort((a, b) => Comparar(a.C, b.C) is var c && c != 0 ? c : string.Compare(a.L.Nome, b.L.Nome, StringComparison.CurrentCulture));
+        return q.Select(x => x.L with { Posicao = 1 + q.Count(y => Comparar(y.C, x.C) < 0) }).ToList();
     }
 
     List<LinhaRanking> Ranking(bool aplicarFiltros)
