@@ -73,7 +73,7 @@ public static class MontarVideoDaRetrospectiva
 {
     /// <summary>As cenas, na ordem (as chaves das imagens de Models/Retrospectiva.cs). Imagem que não existe no período fica de fora.</summary>
     public static readonly string[] Ordem =
-        ["capa", "calendario", "corrida", "craque", "ataque", "historico", "selecao"];
+        ["capa", "calendario", "corrida", "craque", "ataque", "historico", "goleada", "selecao"];
 
     /// <summary>No máximo quantas fotos no mosaico do encerramento.</summary>
     private const int MaxNoMosaico = 96;

@@ -95,7 +95,7 @@
                     {
                         <div class="retro-video-opcao">
                             <h4>Retrospectiva @(retroAno?.ToString() ?? "")</h4>
-                            <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque, o jogo histórico, a seleção do ano e o encerramento com as fotos de todo mundo.</p>
+                            <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque (com o campo e o radar de cada premiado), o jogo histórico, a maior goleada, a seleção do ano e o encerramento com as fotos de todo mundo.</p>
                             <button type="button" class="botao" disabled="@(videoGravando || videoRetro is null)" @onclick="GravarRetrospectivaAsync">@(videoGravando && videoGravandoRetro ? "Gravando…" : "Gerar a retrospectiva")</button>
                         </div>
                         <div class="retro-video-opcao">
@@ -578,7 +578,8 @@
                 segundos += compasso * (cena.Chave switch
                 {
                     "corrida" => Math.Clamp((int)Math.Ceiling((2.5 + (videoRetro!.Corrida?.Passos.Count ?? 0) * 0.25) / compasso), 4, 8),
-                    "capa" or "craque" or "ataque" or "historico" or "selecao" => 3,
+                    "ataque" or "historico" or "goleada" => 4,
+                    "capa" or "craque" or "selecao" => 3,
                     _ => 2,
                 });
             var s = (int)Math.Round(segundos);
@@ -722,7 +723,7 @@
                 if (!ReferenceEquals(retroTelaTemporada, tela)) { videoUrl = null; videoAviso = null; }
                 retroTelaTemporada = tela;
                 var imagensDoVideo = CalculoDaRetrospectiva.Montar(tela, retroAno, await Servico.CarregarAsync(null), premios,
-                    quadro is null ? null : quadro.De, null);
+                    quadro is null ? null : quadro.De, null, paraVideo: true);
                 videoRetro = MontarVideoDaRetrospectiva.Da(tela, retroAno, imagensDoVideo);
                 return;
             }

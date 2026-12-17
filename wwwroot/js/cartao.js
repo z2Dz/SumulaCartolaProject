@@ -1695,6 +1695,7 @@ function alturaDoBloco(b, linhaH, gradeH) {
         case 'tabela': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 1)); return n * (b.alturaDaLinha || TABELA_H) + Math.max(0, n - 1) * TABELA_ESPACO; }
         case 'mini': { const n = Math.ceil((b.linhas || []).length / (b.colunas || 2)); return n * linhaH + Math.max(0, n - 1) * RETRO_LINHA_ESPACO; }
         case 'duelo': return 170;
+        case 'perfis': return PERFIS_H;
         case 'trilha': return alturaDaTrilha(b);
         case 'sequencia': return alturaDaSequencia(b);
         case 'calendario': { const n = Math.ceil((b.meses || []).length / (b.colunas || 3)); return n * gradeH + (n - 1) * 14; }
@@ -1799,12 +1800,67 @@ async function retroPlacar(c, b, y, h) {
     const texto = `${b.golsA}  x  ${b.golsB}`;
     c.font = '700 140px "Barlow Condensed"';
     const w = c.measureText(texto).width;
+    // No vídeo, a cada gol (b.pulo de 1 a 0, b.ladoDoGol 'V' ou 'A'): o placar dá um pulo e o escudo de quem marcou brilha
+    const pulo = b.pulo || 0, kt = 1 + 0.14 * pulo;
+    c.save();
+    c.translate(L / 2, meio + 10);
+    c.scale(kt, kt);
+    c.translate(-L / 2, -(meio + 10));
     escrever(c, texto, L / 2, meio + 50, { fonte: '700 140px "Barlow Condensed"', cor: cor('--rv-texto'), max: 460, alinhar: 'center' });
+    c.restore();
     const lado = 116;
     const [ev, ea] = await Promise.all([imagem('img/time-vermelho.png'), imagem('img/time-amarelo.png')]);
     const meia = Math.min(w, 460) / 2;
-    if (ev) c.drawImage(ev, L / 2 - meia - 40 - lado, meio - lado / 2, lado, lado);
-    if (ea) c.drawImage(ea, L / 2 + meia + 40, meio - lado / 2, lado, lado);
+    // O escudo cresce para fora (sem encostar no placar)
+    const escudo = (img, x, deQuem, tinta) => {
+        const k = b.ladoDoGol === deQuem ? pulo : 0, cx = x + lado / 2 + (deQuem === 'V' ? -1 : 1) * 0.12 * lado * k;
+        if (k > 0) {
+            const brilho = c.createRadialGradient(cx, meio, lado * 0.3, cx, meio, lado * 1.1);
+            brilho.addColorStop(0, hexComAlfa(tinta, 0.75 * k));
+            brilho.addColorStop(1, hexComAlfa(tinta, 0));
+            c.fillStyle = brilho;
+            c.fillRect(cx - lado * 1.2, meio - lado * 1.2, lado * 2.4, lado * 2.4);
+        }
+        if (!img) return;
+        const t = lado * (1 + 0.24 * k);
+        c.drawImage(img, cx - t / 2, meio - t / 2, t, t);
+    };
+    escudo(ev, L / 2 - meia - 40 - lado, 'V', cor('--rv-negativo'));
+    escudo(ea, L / 2 + meia + 40, 'A', cor('--rv-atencao'));
+}
+
+// No vídeo do "Quem decidiu": embaixo das linhas, o campo e o radar de cada premiado, um de cada vez
+const PERFIS_H = 480, PERFIS_CABECA = 76;
+function perfilNoVideo(c, pf, y, p) {
+    escrever(c, (pf.valor || '').toUpperCase(), M + 4, y + 50, { fonte: '700 58px "Barlow Condensed"', cor: cor('--rv-texto'), max: (L - 2 * M) * 0.45 });
+    c.font = '700 58px "Barlow Condensed"';
+    const wn = Math.min(c.measureText((pf.valor || '').toUpperCase()).width, (L - 2 * M) * 0.45);
+    espacar(c, 1);
+    escrever(c, (pf.rotulo || '').toUpperCase(), M + 4 + wn + 22, y + 48, { fonte: '700 28px "Barlow Condensed"', cor: cor('--rv-destaque'), max: L - 2 * M - wn - 30 });
+    espacar(c, 0);
+    const yp = y + PERFIS_CABECA, w = (L - 2 * M - 24) / 2, h = PERFIS_H - PERFIS_CABECA;
+    painel(c, M, yp, w, h);
+    campoDePosicoes(c, pf.posicoes || [], M, yp, w, h);
+    painel(c, M + w + 24, yp, w, h);
+    radar(c, (pf.radar || []).map(e => ({ ...e, valor: e.valor == null ? null : Math.round(e.valor * suavizar(p)) })), M + w + 24, yp, w, h);
+}
+
+// O contorno verde em volta de uma linha (o premiado da vez, quem acabou de marcar)
+function acenderLinha(c, bl, i, k, agora) {
+    if (!bl || bl._y == null || i == null || i < 0 || k <= 0) return;
+    // Só depois que a linha entrou na tela
+    const pl = bl._pecas?.[i];
+    if (pl && agora != null && agora < pl.t0 + pl.dur * 0.7) return;
+    const y = bl._y + i * (bl._h + RETRO_LINHA_ESPACO);
+    c.save();
+    c.globalAlpha *= k;
+    retangulo(c, M, y, L - 2 * M, bl._h, 22, hexComAlfa(cor('--rv-destaque'), 0.16));
+    c.lineWidth = 5;
+    c.strokeStyle = cor('--rv-destaque');
+    c.beginPath();
+    c.roundRect(M, y, L - 2 * M, bl._h, 22);
+    c.stroke();
+    c.restore();
 }
 
 // No vídeo: a foto do craque com um zoom lento (de 125% para 100%) e um brilho dourado pulsando atrás. p de 0 a 1
@@ -2578,10 +2634,10 @@ export async function enviarVideo(baixar) {
 // As cenas trocam no ritmo da música: cada uma dura um número inteiro de compassos.
 const BATIDA = 60 / 124, COMPASSO = 4 * BATIDA, MUSICA_INICIO = 1.45;
 const ABERTURA = MUSICA_INICIO + COMPASSO, ENCERRAMENTO = 4;
-const COMPASSOS_DA_CENA = { capa: 3, calendario: 2, craque: 3, ataque: 3, historico: 3, selecao: 3 };
+const COMPASSOS_DA_CENA = { capa: 3, calendario: 2, craque: 3, ataque: 4, historico: 4, goleada: 4, selecao: 3 };
 // O mosaico do encerramento: as fotos de todos que jogaram entram em MOSAICO_TEMPO s, antes do "FIM DE JOGO"
 const MOSAICO_TEMPO = 1.9;
-const BLOCOS_VIVOS = ['numero', 'grade', 'placar'];
+const BLOCOS_VIVOS = ['numero', 'grade', 'placar', 'perfis'];
 // A camada do corpo vai de CAMADA_TOPO até CAMADA_FIM (não a imagem inteira: economiza memória no celular)
 const CAMADA_TOPO = 470, CAMADA_FIM = FIM_CORPO + 60;
 
@@ -2635,24 +2691,33 @@ function pecasDoBloco(tela, b, y, h, linhaH, gradeH) {
             return { peso: 1, itens: ladrilhos(b.itens || [], b.colunas || 2, M, y, L - 2 * M, gradeH) };
         case 'placar': {
             // O placar sobe gol a gol, na ordem de b.golsDoJogo (golsEmOrdem), com "GOL! FULANO" a cada gol
+            // O painel entra em 0 x 0; as linhas entram; aí o placar conta (peca.contagem: o prepararCena põe a hora certa)
+            // e, a cada gol, a linha de quem marcou acende
             const seq = b.golsDoJogo || [], total = seq.length || (b.golsA || 0) + (b.golsB || 0);
-            return { peso: 1.4, itens: [{ x: M, y, w: L - 2 * M, h, efeito: 'contar', dur: Math.min(3.2, 0.6 + 0.3 * total),
+            const peca = { x: M, y, w: L - 2 * M, h, efeito: 'contar', dur: 1, contagem: { dur: Math.min(2.8, 0.8 + 0.25 * total) },
                 desenhar: (c, p) => {
-                    const f = total * limitar(p / 0.92), n = Math.floor(f + 1e-9);
+                    const ct = peca.contagem, agora = peca.t0 + p * peca.dur;
+                    const q = ct.t0 == null ? p : limitar((agora - ct.t0) / ct.dur);
+                    const f = total * limitar(q / 0.92), n = Math.floor(f + 1e-9);
                     const feitos = seq.length ? seq.slice(0, n) : [];
-                    const ga = seq.length ? feitos.filter(g => g.lado === 'V').length : Math.floor((b.golsA || 0) * p);
-                    const gb = seq.length ? n - ga : Math.floor((b.golsB || 0) * p);
-                    const ultimo = p < 1 && n > 0 ? feitos[n - 1] : null;
-                    const rotulo = ultimo ? `GOL! ${ultimo.nome || ''}`.trim() : b.rotulo;
-                    return retroPlacar(c, { ...b, golsA: ga, golsB: gb, rotulo, destaque: ultimo ? Math.max(0.25, 1 - (f - n)) : 0 }, y, h);
-                } }] };
+                    const ga = seq.length ? feitos.filter(g => g.lado === 'V').length : Math.floor((b.golsA || 0) * q);
+                    const gb = seq.length ? n - ga : Math.floor((b.golsB || 0) * q);
+                    const ultimo = q < 1 && n > 0 ? feitos[n - 1] : null;
+                    const k = ultimo ? Math.max(0, 1 - (f - n) * 1.6) : 0;
+                    const rotulo = ultimo ? `GOL! ${ultimo.nome || ''}`.trim() : q >= 1 ? b.rotulo : ' ';
+                    if (ultimo) acenderLinha(c, b.blocoDasLinhas, ultimo.linha, Math.max(0.35, k), agora);
+                    return retroPlacar(c, { ...b, golsA: ga, golsB: gb, rotulo, destaque: ultimo ? Math.max(0.25, k) : 0,
+                        pulo: k, ladoDoGol: ultimo?.lado }, y, h);
+                } };
+            return { peso: 0.6, itens: [peca] };
         }
         case 'barra':
             return { peso: 0.7, itens: [R(M - 4, y, L - 2 * M + 8, h, 'esquerda')] };
         case 'linhas': {
             const n = (b.linhas || []).length;
-            return { peso: Math.max(1, 0.45 * n), itens: (b.linhas || []).map((_, i) =>
-                R(M - 6, y + i * (linhaH + RETRO_LINHA_ESPACO) - 6, L - 2 * M + 12, linhaH + 12, 'lado')) };
+            b._y = y; b._h = linhaH;
+            b._pecas = (b.linhas || []).map((_, i) => R(M - 6, y + i * (linhaH + RETRO_LINHA_ESPACO) - 6, L - 2 * M + 12, linhaH + 12, 'lado'));
+            return { peso: Math.max(1, 0.45 * n), itens: b._pecas };
         }
         case 'mini': {
             const col = b.colunas || 2, w = (L - 2 * M - 14 * (col - 1)) / col;
@@ -2751,6 +2816,23 @@ function pecasDoBloco(tela, b, y, h, linhaH, gradeH) {
             }
             return { peso: 3, itens };
         }
+        case 'perfis': {
+            // Um premiado de cada vez (até o fim da cena: o prepararCena acerta a duração), com a linha dele acesa
+            const perfis = b.perfis || [], n = perfis.length;
+            if (!n) return { peso: 0, itens: [] };
+            const peca = { x: 0, y: y - 10, w: L, h: h + 20, efeito: 'contar', dur: 1, ateOFim: true, desenhar: (c, p) => {
+                const i = Math.min(n - 1, Math.floor(p * n)), q = p * n - i, pf = perfis[i], agora = peca.t0 + p * peca.dur;
+                const entra = i === 0 ? 1 : limitar(q / 0.14), sai = i === n - 1 ? 1 : limitar((1 - q) / 0.1);
+                const nomes = new Set([pf.valor]);
+                (b.blocoDasLinhas?.linhas || []).forEach((l, j) => { if (nomes.has(l.nome)) acenderLinha(c, b.blocoDasLinhas, j, entra * sai, agora); });
+                c.save();
+                c.globalAlpha *= entra * sai;
+                c.translate(0, (1 - suavizar(entra)) * 40);
+                perfilNoVideo(c, pf, y, limitar(q / 0.5));
+                c.restore();
+            } };
+            return { peso: 0.5, itens: [peca] };
+        }
         default:
             return { peso: 0, itens: [] };
     }
@@ -2781,12 +2863,12 @@ function agendar(grupos, duracao, inicio = 0.35) {
 // por vez (as linhas com o lance "gol"). Gol sem dono nas linhas (gol contra, quem não coube): só "GOL!".
 function golsEmOrdem(placar, blocos) {
     const porLado = { V: [], A: [] };
-    for (const b of blocos) for (const l of (b.linhas || [])) {
-        if (l.lance !== 'gol') continue;
+    for (const b of blocos) (b.linhas || []).forEach((l, idx) => {
+        if (l.lance !== 'gol') return;
         const lado = (l.categoria || '').startsWith('Amarelo') ? 'A' : 'V';
         const n = parseInt(l.valor, 10) || 0;
-        for (let i = 0; i < n; i++) porLado[lado].push({ nome: primeiroNome(l.nome), vez: i });
-    }
+        for (let i = 0; i < n; i++) porLado[lado].push({ nome: primeiroNome(l.nome), vez: i, linha: idx });
+    });
     const total = { V: placar.golsA || 0, A: placar.golsB || 0 }, lista = {};
     for (const lado of ['V', 'A']) {
         lista[lado] = porLado[lado].sort((a, b) => a.vez - b.vez).slice(0, total[lado]);
@@ -2795,8 +2877,8 @@ function golsEmOrdem(placar, blocos) {
     const seq = [];
     let i = 0, j = 0;
     while (i < total.V || j < total.A) {
-        if (j >= total.A || (i < total.V && (i + 0.5) / total.V <= (j + 0.5) / total.A)) seq.push({ lado: 'V', nome: lista.V[i++].nome });
-        else seq.push({ lado: 'A', nome: lista.A[j++].nome });
+        if (j >= total.A || (i < total.V && (i + 0.5) / total.V <= (j + 0.5) / total.A)) seq.push({ lado: 'V', ...lista.V[i++] });
+        else seq.push({ lado: 'A', ...lista.A[j++] });
     }
     return seq;
 }
@@ -2835,9 +2917,27 @@ async function prepararCena(k, duracao) {
         grupos.push({ peso: 0.6, itens: [{ ...pecaVerde, efeito: 'pop', dur: 0.6 }] });
         return { tipo: 'cartao', cabeca, pecas: agendar(grupos, duracao, 0.3), duracao };
     }
-    for (const b of (k.blocos || [])) if (b.tipo === 'placar') b.golsDoJogo = golsEmOrdem(b, k.blocos || []);
+    // Os perfis do "Quem decidiu" (um bloco "perfil" por premiado) viram um bloco só, embaixo das linhas
+    const perfis = (k.blocos || []).filter(b => b.tipo === 'perfil');
+    if (perfis.length) k = { ...k, blocos: [...k.blocos.filter(b => b.tipo !== 'perfil'), { tipo: 'perfis', perfis }] };
+    const blocoDasLinhas = (k.blocos || []).find(b => b.tipo === 'linhas');
+    for (const b of (k.blocos || [])) {
+        if (b.tipo === 'placar') b.golsDoJogo = golsEmOrdem(b, k.blocos || []);
+        if (b.tipo === 'placar' || b.tipo === 'perfis') b.blocoDasLinhas = blocoDasLinhas;
+    }
     await corpoRetro(cc, k, grupos);
-    const pecas = agendar(grupos.filter(g => g.itens.length), duracao);
+    // Com os perfis ou o placar contando, as linhas entram mais depressa (para sobrar tempo para eles)
+    const rapido = perfis.length || (k.blocos || []).some(b => b.tipo === 'placar');
+    const pecas = agendar(grupos.filter(g => g.itens.length), rapido ? duracao * 0.6 : duracao);
+    // O placar conta depois que as linhas entraram (a peça fica do começo até o fim da contagem), terminando antes do fim da cena
+    for (const p of pecas.filter(x => x.contagem)) {
+        const fimDasLinhas = Math.max(p.t0 + 0.5, ...pecas.filter(x => x !== p && !x.contagem).map(x => x.t0 + x.dur));
+        p.contagem.t0 = Math.max(p.t0 + 0.4, Math.min(fimDasLinhas + 0.1, duracao - 1.2 - p.contagem.dur));
+        p.dur = p.contagem.t0 + p.contagem.dur - p.t0;
+    }
+    for (const p of pecas.filter(x => x.ateOFim)) { p.t0 = Math.min(p.t0, 0.9); p.dur = Math.max(1, duracao - p.t0 - 0.35); }
+    // O placar desenha por último: a linha que ele acende fica por cima das linhas
+    pecas.push(...pecas.splice(0, pecas.length).sort((a, b) => !!a.contagem - !!b.contagem));
     pecas.push({ ...pecaVerde, t0: 0.15, dur: 0.45 });
     return { tipo: 'cartao', cabeca, pecas, duracao };
 }

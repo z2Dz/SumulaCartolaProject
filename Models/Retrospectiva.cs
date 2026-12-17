@@ -87,9 +87,10 @@ public static class CalculoDaRetrospectiva
     /// Monta as imagens do período. tela = o período (ano ou geral); todas = todas as temporadas (para as estreias);
     /// premios = as vitórias na votação; medalhas = as conquistas de um atleta; cartola = a resposta da
     /// retrospectiva_cartola (null = sem a migração 0015). Imagem sem nada para mostrar fica de fora.
+    /// paraVideo: o "Quem decidiu" leva também o campo e o radar de cada premiado (blocos "perfil", que só o vídeo desenha).
     /// </summary>
     public static List<ImagemRetro> Montar(TelaEstatisticas tela, int? ano, TelaEstatisticas? todas,
-        IReadOnlyList<PremioDaVotacao> premios, Func<Guid, List<Conquista>>? medalhas, JObject? cartola)
+        IReadOnlyList<PremioDaVotacao> premios, Func<Guid, List<Conquista>>? medalhas, JObject? cartola, bool paraVideo = false)
     {
         var d = new Dados(tela, ano, todas);
         var imagens = new List<ImagemRetro?>
@@ -99,8 +100,8 @@ public static class CalculoDaRetrospectiva
         imagens.AddRange(TopPorPosicao(d));
         imagens.AddRange(new[]
         {
-            MelhorSequencia(d), MaisRegular(d), ReiDoClassico(d), Ataque(d), Raca(d), Votacao(d, premios), Sequencias(d),
-            Duplas(d), Curiosidades(d), NumJogoSo(d), ForaDaCurva(d), JogoHistorico(d), Cartola(d, cartola),
+            MelhorSequencia(d), MaisRegular(d), ReiDoClassico(d), Ataque(d, paraVideo), Raca(d), Votacao(d, premios), Sequencias(d),
+            Duplas(d), Curiosidades(d), NumJogoSo(d), ForaDaCurva(d), JogoHistorico(d), MaiorGoleada(d), Cartola(d, cartola),
         });
         return imagens.Where(i => i is not null && i.TemConteudo).Select(i => i!).ToList();
     }
@@ -714,23 +715,45 @@ public static class CalculoDaRetrospectiva
     // ---------------------------------------------------------------
     // 3. Prêmios · ataque
     // ---------------------------------------------------------------
-    private static ImagemRetro Ataque(Dados d)
+    private static ImagemRetro Ataque(Dados d, bool paraVideo = false)
     {
         string Int(double v) => ((int)v).ToString();
         var gol = LancesSumula.Gol;
         var temApp = d.Jogaram.Any(a => a.JogosApp > 0);
         var revelacao = d.Estreantes.Count == 0 ? null
             : Melhor(d.Jogaram.Where(a => d.Estreantes.Contains(a.AtletaId)), a => a.Lance(gol) + a.Lance(LancesSumula.Assistencia));
-        return new ImagemRetro("ataque", "Prêmios · ataque", "Prêmios · ataque", "Quem decidiu", Blocos(Linhas(
-            Linha(d, Artilheiro(d), "Artilheiro", Int, "gols", lance: "gol"),
-            Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.Assistencia)), "Garçom", Int, "assistências", lance: "assistencia"),
-            Linha(d, Melhor(d.Jogaram, a => a.Lance(gol) + a.Lance(LancesSumula.Assistencia)), "Participações em gol", Int, "gols + assist.", medalha: "goleador"),
-            Linha(d, Melhor(d.Jogaram.Where(a => a.Jogos >= d.MinJogos), a => (double)a.Lance(gol) / a.Jogos), "Melhor média",
+        // Quem ganhou cada prêmio (na ordem das linhas): no vídeo, o campo e o radar de cada um
+        var premiados = new List<(AtletaEstatistica A, string Categoria)>();
+        LinhaRetro? L(LinhaRetro? linha, (AtletaEstatistica A, double V)? m)
+        {
+            if (linha is not null && linha.Valor != "0" && m is { } x) premiados.Add((x.A, linha.Categoria));
+            return linha;
+        }
+        LinhaRetro? Premio((AtletaEstatistica A, double V)? m, string categoria, Func<double, string> valor, string unidade,
+            string? lance = null, string? medalha = null) => L(Linha(d, m, categoria, valor, unidade, lance, medalha), m);
+
+        var linhas = Linhas(
+            Premio(Artilheiro(d), "Artilheiro", Int, "gols", lance: "gol"),
+            Premio(Melhor(d.Jogaram, a => a.Lance(LancesSumula.Assistencia)), "Garçom", Int, "assistências", lance: "assistencia"),
+            Premio(Melhor(d.Jogaram, a => a.Lance(gol) + a.Lance(LancesSumula.Assistencia)), "Participações em gol", Int, "gols + assist.", medalha: "goleador"),
+            Premio(Melhor(d.Jogaram.Where(a => a.Jogos >= d.MinJogos), a => (double)a.Lance(gol) / a.Jogos), "Melhor média",
                 v => N(v, "0.00"), "gols por jogo", medalha: "artilheiro_do_jogo"),
-            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.ChuteGol)), "Finalizador", Int, "chutes ao gol*", lance: "chute_ao_gol") : null,
-            temApp ? Linha(d, Melhor(d.Jogaram, a => a.Lance(LancesSumula.PasseCerto)), "Maestro", Int, "passes certos*", lance: "passe_certo") : null,
-            Linha(d, revelacao, "Revelação", Int, "gols + assist.", medalha: "estreia"))),
-            temApp ? LanceALance : null);
+            temApp ? Premio(Melhor(d.Jogaram, a => a.Lance(LancesSumula.ChuteGol)), "Finalizador", Int, "chutes ao gol*", lance: "chute_ao_gol") : null,
+            temApp ? Premio(Melhor(d.Jogaram, a => a.Lance(LancesSumula.PasseCerto)), "Maestro", Int, "passes certos*", lance: "passe_certo") : null,
+            Premio(revelacao, "Revelação", Int, "gols + assist.", medalha: "estreia"));
+        var blocos = Blocos(linhas);
+        if (paraVideo)
+            blocos.AddRange(premiados.GroupBy(x => x.A.AtletaId).Select(g => Perfil(d, g.First().A, string.Join(" · ", g.Select(x => x.Categoria)))));
+        return new ImagemRetro("ataque", "Prêmios · ataque", "Prêmios · ataque", "Quem decidiu", blocos, temApp ? LanceALance : null);
+    }
+
+    /// <summary>O campo com as posições e o radar dos atributos de um atleta (bloco "perfil", só no vídeo).</summary>
+    private static BlocoRetro Perfil(Dados d, AtletaEstatistica a, string rotulo)
+    {
+        var notas = AtributosDoAtleta.Do(d.Tela, a);
+        var radar = AtributosDoAtleta.Lista.Select((x, i) => new EixoNoCartao(x.Sigla, x.Nome, notas[i])).ToList();
+        var posicoes = a.Posicoes.Where(p => PosicoesAtleta.Sigla(p) is not ("" or "TEC")).Select(PosicoesAtleta.Sigla).Distinct().ToList();
+        return new BlocoRetro("perfil", a.Nome, rotulo, Foto: d.Foto(a.AtletaId), Posicoes: posicoes, Radar: radar);
     }
 
     // ---------------------------------------------------------------
@@ -1134,11 +1157,35 @@ public static class CalculoDaRetrospectiva
     // ---------------------------------------------------------------
     private static ImagemRetro? JogoHistorico(Dados d)
     {
-        // O jogo com mais gols (empate: a maior diferença, depois o mais recente)
-        var jogo = d.Jogos.Where(j => j.PlacarVermelho + j.PlacarAmarelo > 0)
-            .OrderByDescending(j => j.PlacarVermelho + j.PlacarAmarelo).ThenByDescending(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo))
-            .ThenByDescending(j => j.DataHora).FirstOrDefault();
+        var jogo = MaisGols(d);
         if (jogo is null) return null;
+        var mesmo = Goleada(d) == jogo;
+        return JogoEmDestaque(d, jogo, "historico", "Jogo histórico",
+            mesmo ? $"Mais gols e maior goleada do {d.Unidade}" : $"O jogo com mais gols do {d.Unidade}");
+    }
+
+    // O jogo com mais gols (empate: a maior diferença, depois o mais recente)
+    private static JogoEstatistica? MaisGols(Dados d) => d.Jogos.Where(j => j.PlacarVermelho + j.PlacarAmarelo > 0)
+        .OrderByDescending(j => j.PlacarVermelho + j.PlacarAmarelo).ThenByDescending(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo))
+        .ThenByDescending(j => j.DataHora).FirstOrDefault();
+
+    // A maior goleada: a maior diferença no placar (empate: mais gols, depois o mais recente). Empate não conta
+    private static JogoEstatistica? Goleada(Dados d) => d.Jogos.Where(j => j.PlacarVermelho != j.PlacarAmarelo)
+        .OrderByDescending(j => Math.Abs(j.PlacarVermelho - j.PlacarAmarelo)).ThenByDescending(j => j.PlacarVermelho + j.PlacarAmarelo)
+        .ThenByDescending(j => j.DataHora).FirstOrDefault();
+
+    // A maior goleada. Se for o mesmo jogo do "Jogo histórico", fica só lá (com o subtítulo dizendo as duas coisas)
+    private static ImagemRetro? MaiorGoleada(Dados d)
+    {
+        var jogo = Goleada(d);
+        if (jogo is null || jogo == MaisGols(d)) return null;
+        var diferenca = Math.Abs(jogo.PlacarVermelho - jogo.PlacarAmarelo);
+        return JogoEmDestaque(d, jogo, "goleada", "Maior goleada", $"A maior diferença do {d.Unidade}: {diferenca} gols");
+    }
+
+    /// <summary>Um jogo em destaque: o placar, quem fez gol ou deu assistência e, embaixo, os cartões e os gols contra.</summary>
+    private static ImagemRetro JogoEmDestaque(Dados d, JogoEstatistica jogo, string chave, string titulo, string chamada)
+    {
         string Time(string lado) => lado == TimePelada.Amarelo ? "Amarelo" : "Vermelho";
         var quem = jogo.QuemJogou.GroupBy(q => q.AtletaId).Select(g => g.First()).ToList();
 
@@ -1171,7 +1218,7 @@ public static class CalculoDaRetrospectiva
         if (quem.Count > 0) obs.Add($"{quem.Count} presentes");
         var cartoes = quem.Sum(Cartoes);
         if (cartoes > 0) obs.Add($"{cartoes} {(cartoes == 1 ? "cartão" : "cartões")}");
-        return new ImagemRetro("historico", "Jogo histórico", $"O jogo com mais gols do {d.Unidade} · {quando}", "Jogo histórico", Blocos(
+        return new ImagemRetro(chave, titulo, $"{chamada} · {quando}", titulo, Blocos(
             new BlocoRetro("placar", Rotulo: vencedor, GolsA: jogo.PlacarVermelho, GolsB: jogo.PlacarAmarelo),
             Linhas([.. linhas])), string.Join(" · ", obs));
     }
