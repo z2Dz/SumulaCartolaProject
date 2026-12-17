@@ -1047,11 +1047,11 @@ const NOMES_POSICAO = { GOL: 'Goleiro', LAT: 'Lateral', ZAG: 'Zagueiro', MEI: 'M
 // com a área de cada posição dele acesa. 1ª posição: verde cheio e a sigla escura; 2ª: verde médio;
 // 3ª em diante: contorno tracejado. O lateral acende os dois lados (LAT nos dois).
 const AREAS_POSICAO = {
-    ATA: [[17, 0, 34, 24]],
-    MEI: [[17, 24, 34, 40]],
-    LAT: [[0, 64, 17, 26], [51, 64, 17, 26]],
-    ZAG: [[17, 64, 34, 26]],
-    GOL: [[17, 90, 34, 15]],
+    ATA: [[10, 5, 48, 22]],
+    MEI: [[18, 31, 32, 30]],
+    LAT: [[2, 46, 13, 31], [53, 46, 13, 31]],   // os laterais dos lados, do meio-campo até a altura dos zagueiros
+    ZAG: [[17, 65, 34, 17]],
+    GOL: [[19, 88, 30, 14]],
 };
 
 function campoDePosicoes(c, posicoes, x, y, w, h) {
@@ -1086,12 +1086,15 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
             c.beginPath();
             c.roundRect(rx, ry, rw, rh, 2 * e);
             if (nivel === 0) {
-                // apagada: só um fundo leve, o contorno fraco e a sigla apagada
-                c.fillStyle = 'rgba(232, 239, 235, 0.035)';
+                // apagada: só um fundo leve, o contorno pontilhado fraco e a sigla apagada
+                c.fillStyle = 'rgba(232, 239, 235, 0.03)';
                 c.fill();
-                c.strokeStyle = 'rgba(232, 239, 235, 0.12)';
+                c.save();
+                c.setLineDash([1.1 * e, 0.9 * e]);
+                c.strokeStyle = 'rgba(232, 239, 235, 0.16)';
                 c.lineWidth = 0.4 * e;
                 c.stroke();
+                c.restore();
                 const tamA = Math.min(7, aw / 3.2) * e;
                 escrever(c, sigla, rx + rw / 2, ry + rh / 2 + tamA * 0.35, {
                     fonte: `700 ${Math.round(tamA)}px "Barlow Condensed"`,
@@ -1100,11 +1103,12 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
                 });
                 continue;
             }
-            c.fillStyle = nivel === 1 ? cor('--rv-destaque') : nivel === 2 ? 'rgba(25, 201, 138, 0.45)' : 'rgba(25, 201, 138, 0.12)';
+            // 1ª posição: verde cheio; as outras: fundo verde escuro com a borda pontilhada (a 2ª um pouco mais forte)
+            c.fillStyle = nivel === 1 ? cor('--rv-destaque') : nivel === 2 ? 'rgba(25, 201, 138, 0.24)' : 'rgba(25, 201, 138, 0.12)';
             c.fill();
-            if (nivel === 3) {
+            if (nivel > 1) {
                 c.save();
-                c.setLineDash([1.6 * e, 1.2 * e]);
+                c.setLineDash([1.1 * e, 0.9 * e]);
                 c.strokeStyle = cor('--rv-destaque');
                 c.lineWidth = 0.5 * e;
                 c.stroke();
@@ -1113,7 +1117,7 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
             const tam = Math.min(7, aw / 3.2) * e;
             escrever(c, sigla, rx + rw / 2, ry + rh / 2 + tam * 0.35, {
                 fonte: `700 ${Math.round(tam)}px "Barlow Condensed"`,
-                cor: nivel === 1 ? cor('--rv-fundo') : nivel === 2 ? cor('--rv-texto') : cor('--rv-positivo'),
+                cor: nivel === 1 ? cor('--rv-fundo') : cor('--rv-positivo'),
                 max: rw - 6, alinhar: 'center'
             });
         }
