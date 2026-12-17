@@ -235,7 +235,8 @@ public class ServicoEstatisticas(Supabase.Client supabase, ServicoTemporada temp
         {
             var doJogo = porJogo.TryGetValue(jogo.Id, out var dj) ? dj : new List<TemporadaJogoAtletaDb>();
             if (doJogo.Count == 0) continue;
-            var data = new DateTimeOffset(jogo.Data.Date, Brasilia);
+            // Unspecified: se a data vier marcada como UTC, DateTimeOffset com -3h dá erro e o papel inteiro ficava de fora
+            var data = new DateTimeOffset(DateTime.SpecifyKind(jogo.Data.Date, DateTimeKind.Unspecified), Brasilia);
             // Placar do papel: gols do lado + gols contra do outro lado (igual à migração 0009)
             var vermelho = doJogo.Where(l => l.Lado == "vermelho").Sum(l => l.Gols) + doJogo.Where(l => l.Lado != "vermelho").Sum(l => l.GolsContra);
             var amarelo = doJogo.Where(l => l.Lado != "vermelho").Sum(l => l.Gols) + doJogo.Where(l => l.Lado == "vermelho").Sum(l => l.GolsContra);

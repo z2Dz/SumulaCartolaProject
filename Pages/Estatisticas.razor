@@ -73,7 +73,15 @@
             }
             @if (retroCarregando)
             {
-                <p class="suave">@(retroDesenhando ? "Desenhando as imagens…" : "Calculando…")</p>
+                @if (retroDesenhando)
+                {
+                    @* A barra enche imagem a imagem (o cartao.js escreve aqui: "Desenhando as imagens… 3 de 12") *@
+                    <span class="suave barra-progresso" @ref="retroProgresso"></span>
+                }
+                else
+                {
+                    <p class="suave">Calculando…</p>
+                }
             }
             else if (retroErro is not null)
             {
@@ -87,7 +95,7 @@
                     {
                         <div class="retro-video-opcao">
                             <h4>Retrospectiva @(retroAno?.ToString() ?? "")</h4>
-                            <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque, a melhor sequência, o rei do clássico, o jogo histórico, a seleção do ano e o encerramento.</p>
+                            <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque (com o campo e o radar de cada premiado), o jogo histórico, a maior goleada, a seleção do ano e o encerramento com as fotos de todo mundo.</p>
                             <button type="button" class="botao" disabled="@(videoGravando || videoRetro is null)" @onclick="GravarRetrospectivaAsync">@(videoGravando && videoGravandoRetro ? "Gravando…" : "Gerar a retrospectiva")</button>
                         </div>
                         <div class="retro-video-opcao">
@@ -96,7 +104,8 @@
                             <button type="button" class="botao-sec" disabled="@videoGravando" @onclick="GravarVideoAsync">@(videoGravando && !videoGravandoRetro ? "Gravando…" : "Gerar a corrida")</button>
                         </div>
                         <p class="suave">Os dois começam com o apito inicial, têm música e terminam com o apito final. A gravação leva o tempo do vídeo: deixe esta tela aberta até terminar.</p>
-                        <span class="suave" @ref="videoProgresso"></span>
+                        @* A barra enche enquanto prepara as cenas e grava (o cartao.js escreve aqui) *@
+                        <span class="suave barra-progresso" @ref="videoProgresso"></span>
                     }
                     else
                     {
@@ -558,18 +567,19 @@
     private bool videoGravando, videoGravandoRetro;
     private VideoDaRetrospectiva? videoRetro;
     // A duração do vídeo da retrospectiva (as contas de gravarRetrospectiva, cartao.js): abertura de 3,4 s, cada cena
-    // com um número inteiro de compassos (1,94 s) e 4 s de encerramento
+    // com um número inteiro de compassos (1,94 s) e 6 s de encerramento (o mosaico e o "fim de jogo")
     private string VideoRetroDuracao
     {
         get
         {
             const double compasso = 4 * 60.0 / 124;
-            var segundos = 1.45 + compasso + 4;
+            var segundos = 1.45 + compasso + 6;
             foreach (var cena in videoRetro?.Cenas ?? new())
                 segundos += compasso * (cena.Chave switch
                 {
                     "corrida" => Math.Clamp((int)Math.Ceiling((2.5 + (videoRetro!.Corrida?.Passos.Count ?? 0) * 0.25) / compasso), 4, 8),
-                    "capa" or "craque" or "ataque" or "melhor-sequencia" or "selecao" => 3,
+                    "ataque" or "historico" or "goleada" => 4,
+                    "capa" or "craque" or "selecao" => 3,
                     _ => 2,
                 });
             var s = (int)Math.Round(segundos);
@@ -594,7 +604,7 @@
         catch (Exception) { videoAviso = "Não foi possível gravar o vídeo neste aparelho."; }
         finally { videoGravando = false; videoGravandoRetro = false; }
     }
-    private ElementReference videoProgresso;
+    private ElementReference videoProgresso, retroProgresso;
 
     private async Task GravarVideoAsync()
     {
@@ -713,7 +723,7 @@
                 if (!ReferenceEquals(retroTelaTemporada, tela)) { videoUrl = null; videoAviso = null; }
                 retroTelaTemporada = tela;
                 var imagensDoVideo = CalculoDaRetrospectiva.Montar(tela, retroAno, await Servico.CarregarAsync(null), premios,
-                    quadro is null ? null : quadro.De, null);
+                    quadro is null ? null : quadro.De, null, paraVideo: true);
                 videoRetro = MontarVideoDaRetrospectiva.Da(tela, retroAno, imagensDoVideo);
                 return;
             }
@@ -741,8 +751,9 @@
             // Desenha todas de uma vez: a prévia de arrastar mostra cada uma e a pessoa escolhe
             retroDesenhando = true;
             StateHasChanged();
+            await Task.Yield();   // a barra de progresso aparece antes de começar a desenhar
             retroModulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
-            retroUrls = (await retroModulo.InvokeAsync<string[]>("prepararVarios", cartoes)).ToList();
+            retroUrls = (await retroModulo.InvokeAsync<string[]>("prepararVarios", cartoes, retroProgresso)).ToList();
             retroMarcadas.Clear();
             for (var k = 0; k < retroUrls.Count; k++) retroMarcadas.Add(k);
             retroLigar = true;
