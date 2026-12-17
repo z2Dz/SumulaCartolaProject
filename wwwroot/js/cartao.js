@@ -2343,7 +2343,8 @@ async function prepararCorrida(dados) {
     await fundo(cb);
     await cabecalho(cb, { titulo: dados.titulo, grupo: 'A corrida da artilharia', subtitulo: dados.subtitulo });
     await rodape(cb);
-    const R = 34;
+    // A foto vai na ponta da barra (anda com ela): grande o bastante para reconhecer o jogador
+    const R = 42;
     const avatares = [];
     for (const a of dados.atletas) {
         const t = document.createElement('canvas');
@@ -2453,7 +2454,8 @@ function quadroDaCorrida(c, base, dados, avatares, valores, ys, rotulo, R) {
     const ordem = valores.map((v, a) => ({ a, v })).sort((x, y) => y.v - x.v || dados.atletas[x.a].nome.localeCompare(dados.atletas[y.a].nome));
     const topo = TOPO_CORPO + 120, alturaLinha = (FIM_CORPO - topo - 10) / CORRIDA_NA_TELA;
     const max = Math.max(1, ordem[0]?.v || 0);
-    const x0 = M + 2 * R + 20, largura = L - M - x0 - 110;
+    // A colocação à esquerda; a barra; a foto na ponta da barra; os gols depois da foto
+    const x0 = M + 34, largura = L - M - x0 - 2 * R - 110;
 
     // A data do jogo, grande, em cima
     escrever(c, rotulo, L - M, TOPO_CORPO + 70, { fonte: '700 72px "Barlow Condensed"', cor: hexComAlfa(cor('--rv-texto'), 0.85), max: L - 2 * M, alinhar: 'right' });
@@ -2472,20 +2474,22 @@ function quadroDaCorrida(c, base, dados, avatares, valores, ys, rotulo, R) {
         const y = ys[o.a];
         if (y > topo + CORRIDA_NA_TELA * alturaLinha - 4) continue;
         const pos = ordem.indexOf(o);
-        const h = alturaLinha * 0.68, cy = y + alturaLinha / 2;
-        const w = Math.max(8, largura * o.v / max);
+        const h = alturaLinha * 0.62, cy = y + alturaLinha / 2;
+        const w = Math.max(R, largura * o.v / max);
         const corBarra = pos === 0 ? cor('--rv-atencao') : cor('--rv-destaque');
-        retangulo(c, x0, cy - h / 2, w, h, 12, hexComAlfa(corBarra, pos === 0 ? 1 : 0.85));
-        escrever(c, dados.atletas[o.a].nome, x0 + 18, cy + 12, { fonte: '700 34px "Barlow"', cor: '#0B0D0F', max: Math.max(0, w - 30) });
-        escrever(c, String(Math.round(o.v)), x0 + w + 16, cy + 16, { fonte: '700 48px "Barlow Condensed"', cor: cor('--rv-texto'), max: 100 });
+        retangulo(c, x0, cy - h / 2, w + R, h, 12, hexComAlfa(corBarra, pos === 0 ? 1 : 0.85));
+        escrever(c, dados.atletas[o.a].nome, x0 + 16, cy + 12, { fonte: '700 34px "Barlow"', cor: '#0B0D0F', max: Math.max(0, w - R - 16) });
+        // A foto na ponta, com um aro da cor da barra
+        const cx = x0 + w + R * 0.35;
         c.save();
         c.beginPath();
-        c.arc(M + R, cy, R + 3, 0, Math.PI * 2);
+        c.arc(cx, cy, R + 4, 0, Math.PI * 2);
         c.fillStyle = corBarra;
         c.fill();
         c.restore();
-        c.drawImage(avatares[o.a], M, cy - R);
-        escrever(c, `${pos + 1}º`, M - 8, cy + 10, { fonte: '700 24px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 40, alinhar: 'right' });
+        c.drawImage(avatares[o.a], cx - R, cy - R);
+        escrever(c, String(Math.round(o.v)), cx + R + 14, cy + 16, { fonte: '700 48px "Barlow Condensed"', cor: cor('--rv-texto'), max: 100 });
+        escrever(c, `${pos + 1}º`, M + 22, cy + 10, { fonte: '700 28px "Barlow Condensed"', cor: cor('--rv-texto-suave'), max: 44, alinhar: 'right' });
     }
     c.restore();
 }
