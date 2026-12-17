@@ -1086,12 +1086,15 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
             c.beginPath();
             c.roundRect(rx, ry, rw, rh, 2 * e);
             if (nivel === 0) {
-                // apagada: só um fundo leve, o contorno fraco e a sigla apagada
-                c.fillStyle = 'rgba(232, 239, 235, 0.035)';
+                // apagada: só um fundo leve, o contorno pontilhado fraco e a sigla apagada
+                c.fillStyle = 'rgba(232, 239, 235, 0.03)';
                 c.fill();
-                c.strokeStyle = 'rgba(232, 239, 235, 0.12)';
+                c.save();
+                c.setLineDash([1.1 * e, 0.9 * e]);
+                c.strokeStyle = 'rgba(232, 239, 235, 0.16)';
                 c.lineWidth = 0.4 * e;
                 c.stroke();
+                c.restore();
                 const tamA = Math.min(7, aw / 3.2) * e;
                 escrever(c, sigla, rx + rw / 2, ry + rh / 2 + tamA * 0.35, {
                     fonte: `700 ${Math.round(tamA)}px "Barlow Condensed"`,
@@ -1100,11 +1103,12 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
                 });
                 continue;
             }
-            c.fillStyle = nivel === 1 ? cor('--rv-destaque') : nivel === 2 ? 'rgba(25, 201, 138, 0.45)' : 'rgba(25, 201, 138, 0.12)';
+            // 1ª posição: verde cheio; as outras: fundo verde escuro com a borda pontilhada (a 2ª um pouco mais forte)
+            c.fillStyle = nivel === 1 ? cor('--rv-destaque') : nivel === 2 ? 'rgba(25, 201, 138, 0.24)' : 'rgba(25, 201, 138, 0.12)';
             c.fill();
-            if (nivel === 3) {
+            if (nivel > 1) {
                 c.save();
-                c.setLineDash([1.6 * e, 1.2 * e]);
+                c.setLineDash([1.1 * e, 0.9 * e]);
                 c.strokeStyle = cor('--rv-destaque');
                 c.lineWidth = 0.5 * e;
                 c.stroke();
@@ -1113,7 +1117,7 @@ function campoDePosicoes(c, posicoes, x, y, w, h) {
             const tam = Math.min(7, aw / 3.2) * e;
             escrever(c, sigla, rx + rw / 2, ry + rh / 2 + tam * 0.35, {
                 fonte: `700 ${Math.round(tam)}px "Barlow Condensed"`,
-                cor: nivel === 1 ? cor('--rv-fundo') : nivel === 2 ? cor('--rv-texto') : cor('--rv-positivo'),
+                cor: nivel === 1 ? cor('--rv-fundo') : cor('--rv-positivo'),
                 max: rw - 6, alinhar: 'center'
             });
         }
