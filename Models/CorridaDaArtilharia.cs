@@ -63,7 +63,9 @@ public static class MontarCorrida
 /// <param name="Periodo">"2026" (ou "Geral"): o número grande da abertura.</param>
 /// <param name="Resumo">A linha do encerramento ("38 jogos · 152 gols · 41 atletas").</param>
 /// <param name="Cenas">Na ordem do vídeo. A cena "corrida" vem sem cartão (usa a Corrida).</param>
-public sealed record VideoDaRetrospectiva(string Periodo, int? Ano, string Resumo, List<CenaDoVideo> Cenas, CorridaDaArtilharia? Corrida);
+/// <param name="Mosaico">As fotos de quem jogou no período (os que mais jogaram primeiro): o mosaico do encerramento.</param>
+public sealed record VideoDaRetrospectiva(string Periodo, int? Ano, string Resumo, List<CenaDoVideo> Cenas, CorridaDaArtilharia? Corrida,
+    List<VagaNoCartao> Mosaico);
 
 public sealed record CenaDoVideo(string Chave, CartaoCompartilhado? Cartao);
 
@@ -71,7 +73,10 @@ public static class MontarVideoDaRetrospectiva
 {
     /// <summary>As cenas, na ordem (as chaves das imagens de Models/Retrospectiva.cs). Imagem que não existe no período fica de fora.</summary>
     public static readonly string[] Ordem =
-        ["capa", "calendario", "corrida", "craque", "ataque", "melhor-sequencia", "rei-do-classico", "historico", "selecao"];
+        ["capa", "calendario", "corrida", "craque", "ataque", "historico", "selecao"];
+
+    /// <summary>No máximo quantas fotos no mosaico do encerramento.</summary>
+    private const int MaxNoMosaico = 96;
 
     /// <summary>imagens = as da retrospectiva (CalculoDaRetrospectiva.Montar). null = nada para mostrar.</summary>
     public static VideoDaRetrospectiva? Da(TelaEstatisticas tela, int? ano, IReadOnlyList<ImagemRetro> imagens)
@@ -93,6 +98,9 @@ public static class MontarVideoDaRetrospectiva
         var gols = jogos.Sum(j => j.PlacarVermelho + j.PlacarAmarelo);
         var atletas = tela.Atletas.Count(a => a.Jogos > 0);
         var resumo = $"{jogos.Count} {(jogos.Count == 1 ? "jogo" : "jogos")} · {gols} gols · {atletas} atletas";
-        return new VideoDaRetrospectiva(ano?.ToString() ?? "Geral", ano, resumo, cenas, corrida);
+        var mosaico = tela.Atletas.Where(a => a.Jogos > 0).OrderByDescending(a => a.Jogos).ThenBy(a => a.Nome).Take(MaxNoMosaico)
+            .Select(a => CartaoCompartilhado.Vaga(a.Nome, a.FotoUrl, PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault()), null, null, null, false))
+            .ToList();
+        return new VideoDaRetrospectiva(ano?.ToString() ?? "Geral", ano, resumo, cenas, corrida, mosaico);
     }
 }
