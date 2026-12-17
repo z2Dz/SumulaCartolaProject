@@ -1047,7 +1047,7 @@ const NOMES_POSICAO = { GOL: 'Goleiro', LAT: 'Lateral', ZAG: 'Zagueiro', MEI: 'M
 // com a área de cada posição dele acesa. 1ª posição: verde cheio e a sigla escura; 2ª: verde médio;
 // 3ª em diante: contorno tracejado. O lateral acende os dois lados (LAT nos dois).
 const AREAS_POSICAO = {
-    ATA: [[6, 5, 56, 22]],
+    ATA: [[10, 5, 48, 22]],
     MEI: [[18, 31, 32, 30]],
     LAT: [[2, 46, 13, 31], [53, 46, 13, 31]],   // os laterais dos lados, do meio-campo até a altura dos zagueiros
     ZAG: [[17, 65, 34, 17]],
