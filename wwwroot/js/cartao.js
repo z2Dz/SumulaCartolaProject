@@ -1049,7 +1049,7 @@ const NOMES_POSICAO = { GOL: 'Goleiro', LAT: 'Lateral', ZAG: 'Zagueiro', MEI: 'M
 const AREAS_POSICAO = {
     ATA: [[17, 0, 34, 24]],
     MEI: [[17, 24, 34, 40]],
-    LAT: [[0, 64, 17, 26], [51, 64, 17, 26]],
+    LAT: [[0, 46, 17, 30], [51, 46, 17, 30]],   // o lateral um pouco à frente dos zagueiros
     ZAG: [[17, 64, 34, 26]],
     GOL: [[17, 90, 34, 15]],
 };
