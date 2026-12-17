@@ -193,7 +193,7 @@ public static class CartoesDoApp
     // ===================================================================== Atleta
     /// <summary>
     /// O cartão de um atleta nas súmulas do período: a foto, jogos, vitórias, gols e aproveitamento, o campo com as
-    /// posições dele, o radar e os principais lances. Com a tela, entram o radar e a nota da temporada.
+    /// posições dele, o radar e os principais lances. Com a tela, entram o radar e a nota na posição principal.
     /// </summary>
     public static CartaoCompartilhado? DoAtleta(AtletaEstatistica a, string periodo, TelaEstatisticas? tela = null)
     {
@@ -222,7 +222,11 @@ public static class CartoesDoApp
 
         var notas = tela is null ? null : AtributosDoAtleta.Do(tela, a);
         var radar = AtributosDoAtleta.Lista.Select((x, i) => new EixoNoCartao(x.Sigla, x.Nome, notas?[i])).ToList();
-        var nota = tela is not null && NotaDaTemporada.Do(tela, a) is double n ? n.ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) : null;
+        // A nota na posição principal dele (a mesma do ranking "por posição"); sem posição com pesos, a nota da temporada
+        var sigla = PosicoesAtleta.Sigla(a.Posicoes.FirstOrDefault());
+        var notaDaPosicao = tela is null ? null
+            : NotaDaTemporada.PesosDaPosicao.ContainsKey(sigla) ? NotaDaTemporada.NaPosicao(tela, a, sigla) : NotaDaTemporada.Do(tela, a);
+        var nota = notaDaPosicao is double n ? n.ToString("0.0", new System.Globalization.CultureInfo("pt-BR")) : null;
         var foto = CartaoCompartilhado.Vaga(a.Nome, a.FotoUrl, a.Posicoes.FirstOrDefault(), null, null, null, false);
         var atleta = new AtletaNoCartao(foto, a.Posicoes.Where(p => p != "TEC").ToList(), radar, nota);
 
