@@ -25,7 +25,7 @@
    a pessoa arrasta para os lados, marca as que quer e envia ou salva só essas (Models/Retrospectiva.cs, wwwroot/js/cartao.js) *@
 @if (retroAberta && ehAdmin)
 {
-    <div class="previa-fundo" @onclick="FecharRetroAsync">
+    <FundoDaJanela AoFechar="FecharRetroAsync">
         <div class="previa pt-janela compartilhar-janela retro-janela" role="dialog" aria-modal="true" aria-label="Resumos" @onclick:stopPropagation="true">
             <div class="previa-topo">
                 <h3>Resumos @(retroAno?.ToString() ?? "geral")</h3>
@@ -89,21 +89,16 @@
             }
             else if (retroModo == ModoResumo.Video)
             {
-                @* O vídeo da corrida da artilharia: as barras dos 10 primeiros jogo a jogo, com música e apitos (gravado aqui no aparelho) *@
+                @* O vídeo da retrospectiva (com a corrida da artilharia dentro), com música e apitos (gravado aqui no aparelho) *@
                 <section class="retro-video">
                     @if (videoUrl is null)
                     {
                         <div class="retro-video-opcao">
                             <h4>Retrospectiva @(retroAno?.ToString() ?? "")</h4>
                             <p class="suave">Uns @VideoRetroDuracao: abertura, o ano em números, o calendário, a corrida da artilharia, o craque, o ataque (com o campo e o radar de cada premiado), o jogo histórico, a maior goleada, a seleção do ano e o encerramento com as fotos de todo mundo.</p>
-                            <button type="button" class="botao" disabled="@(videoGravando || videoRetro is null)" @onclick="GravarRetrospectivaAsync">@(videoGravando && videoGravandoRetro ? "Gravando…" : "Gerar a retrospectiva")</button>
+                            <button type="button" class="botao" disabled="@(videoGravando || videoRetro is null)" @onclick="GravarRetrospectivaAsync">@(videoGravando ? "Gravando…" : "Gerar a retrospectiva")</button>
                         </div>
-                        <div class="retro-video-opcao">
-                            <h4>Corrida da artilharia @(retroAno?.ToString() ?? "")</h4>
-                            <p class="suave">Os gols somados jogo a jogo, com os 10 primeiros trocando de lugar (@VideoDuracao).</p>
-                            <button type="button" class="botao-sec" disabled="@videoGravando" @onclick="GravarVideoAsync">@(videoGravando && !videoGravandoRetro ? "Gravando…" : "Gerar a corrida")</button>
-                        </div>
-                        <p class="suave">Os dois começam com o apito inicial, têm música e terminam com o apito final. A gravação leva o tempo do vídeo: deixe esta tela aberta até terminar.</p>
+                        <p class="suave">Começa com o apito inicial, tem música e termina com o apito final. A gravação leva o tempo do vídeo: deixe esta tela aberta até terminar.</p>
                         @* A barra enche enquanto prepara as cenas e grava (o cartao.js escreve aqui) *@
                         <span class="suave barra-progresso" @ref="videoProgresso"></span>
                     }
@@ -129,18 +124,30 @@
                     .Where(a => string.IsNullOrWhiteSpace(retroBusca) || a.Nome.Contains(retroBusca.Trim(), StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(a => a.Jogos).ThenBy(a => a.Nome).ToList();
                 <input class="retro-busca" type="search" placeholder="Buscar atleta" aria-label="Buscar atleta" @bind="retroBusca" @bind:event="oninput" />
+                @* Separados por foto: quem não tem foto fica com a silhueta na cartinha *@
                 <ul class="retro-atletas">
-                    @foreach (var a in lista)
+                    @foreach (var (titulo, grupo) in new[] { ("Com foto", lista.Where(a => TemFoto(a.FotoUrl)).ToList()),
+                                                             ("Sem foto", lista.Where(a => !TemFoto(a.FotoUrl)).ToList()) })
                     {
-                        var id = a.AtletaId;
-                        var marcado = retroCartinhaIds.Contains(id);
-                        <li>
-                            <label class="@(marcado ? "on" : "")">
-                                <input type="checkbox" checked="@marcado" @onchange="() => { if (!retroCartinhaIds.Remove(id)) retroCartinhaIds.Add(id); }" />
-                                <span>@a.Nome</span>
-                                <small class="suave">@a.Jogos @(a.Jogos == 1 ? "jogo" : "jogos")</small>
-                            </label>
+                        if (grupo.Count == 0) continue;
+                        var ids = grupo.Select(a => a.AtletaId).ToList();
+                        var todos = ids.All(retroCartinhaIds.Contains);
+                        <li class="retro-atletas-grupo" @key="titulo">
+                            <span>@titulo <small class="suave">@grupo.Count</small></span>
+                            <button type="button" @onclick="() => { if (todos) retroCartinhaIds.ExceptWith(ids); else retroCartinhaIds.UnionWith(ids); }">@(todos ? "Desmarcar todos" : "Marcar todos")</button>
                         </li>
+                        @foreach (var a in grupo)
+                        {
+                            var id = a.AtletaId;
+                            var marcado = retroCartinhaIds.Contains(id);
+                            <li @key="id">
+                                <label class="@(marcado ? "on" : "")">
+                                    <input type="checkbox" checked="@marcado" @onchange="() => { if (!retroCartinhaIds.Remove(id)) retroCartinhaIds.Add(id); }" />
+                                    <span>@a.Nome</span>
+                                    <small class="suave">@a.Jogos @(a.Jogos == 1 ? "jogo" : "jogos")</small>
+                                </label>
+                            </li>
+                        }
                     }
                 </ul>
                 <div class="compartilhar-botoes">
@@ -203,7 +210,7 @@
                 </div>
             }
         </div>
-    </div>
+    </FundoDaJanela>
 }
 
 <div class="pagina est larga">
@@ -548,24 +555,16 @@
 
     // Cartinhas: os atletas escolhidos (a cartinha da temporada de cada um)
     private bool retroEscolhendo = true;
+    // A silhueta escolhida pelo admin também fica em foto_url, mas não é foto
+    private static bool TemFoto(string? url) => !string.IsNullOrWhiteSpace(url) && !Silhuetas.EhSilhueta(url);
     private string? retroBusca;
     private readonly HashSet<Guid> retroCartinhaIds = new();
     private TelaEstatisticas? retroTelaCartinha;
 
-    // O vídeo da corrida da artilharia (aba Vídeo)
+    // O vídeo da retrospectiva (aba Vídeo); a tela do ano, para saber quando o vídeo gravado ficou velho
     private TelaEstatisticas? retroTelaTemporada;
-    // A duração do vídeo: 2 s de abertura, 0,8 s por jogo e 4 s de fim (as mesmas contas de gravarCorrida, cartao.js)
-    private string VideoDuracao
-    {
-        get
-        {
-            var passos = retroTelaTemporada is null ? 0 : MontarCorrida.Da(retroTelaTemporada, retroAno)?.Passos.Count ?? 0;
-            var segundos = (int)Math.Ceiling(2 + Math.Max(0, passos - 1) * 0.8 + 4);
-            return segundos < 60 ? $"uns {segundos} segundos" : $"uns {segundos / 60} min e {segundos % 60:00} s";
-        }
-    }
     private string? videoUrl, videoAviso, videoTitulo;
-    private bool videoGravando, videoGravandoRetro;
+    private bool videoGravando;
     private VideoDaRetrospectiva? videoRetro;
     // A duração do vídeo da retrospectiva (as contas de gravarRetrospectiva, cartao.js): abertura de 3,4 s, cada cena
     // com um número inteiro de compassos (1,94 s) e 6 s de encerramento (o mosaico e o "fim de jogo")
@@ -592,7 +591,6 @@
     {
         if (videoGravando || videoRetro is null) return;
         videoGravando = true;
-        videoGravandoRetro = true;
         videoAviso = null;
         StateHasChanged();
         try
@@ -603,28 +601,9 @@
             else videoTitulo = $"Retrospectiva {videoRetro.Periodo}";
         }
         catch (Exception) { videoAviso = "Não foi possível gravar o vídeo neste aparelho."; }
-        finally { videoGravando = false; videoGravandoRetro = false; }
-    }
-    private ElementReference videoProgresso, retroProgresso;
-
-    private async Task GravarVideoAsync()
-    {
-        if (videoGravando || retroTelaTemporada is null) return;
-        var dados = MontarCorrida.Da(retroTelaTemporada, retroAno);
-        if (dados is null) { videoAviso = "Não há gols nesse período para a corrida."; return; }
-        videoGravando = true;
-        videoAviso = null;
-        StateHasChanged();
-        try
-        {
-            retroModulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/cartao.js");
-            videoUrl = await retroModulo.InvokeAsync<string?>("gravarCorrida", TimeSpan.FromMinutes(5), dados, videoProgresso);
-            if (videoUrl is null) videoAviso = "Este aparelho não consegue gravar vídeo. Tente no Chrome do computador ou do Android.";
-            else videoTitulo = $"Corrida da artilharia {retroAno?.ToString() ?? ""}".TrimEnd();
-        }
-        catch (Exception) { videoAviso = "Não foi possível gravar o vídeo neste aparelho."; }
         finally { videoGravando = false; }
     }
+    private ElementReference videoProgresso, retroProgresso;
 
     private async Task EnviarVideoAsync(bool baixar)
     {

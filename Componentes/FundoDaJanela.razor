@@ -1,0 +1,27 @@
+@inject IJSRuntime JS
+
+@*
+    O fundo escuro de uma janela (.previa-fundo), com a janela dentro. Tocar fora chama AoFechar.
+
+    Abre na CAMADA DE TOPO do navegador (popover): ali nada da página fica por cima, nem lista que rola, nem
+    transform ou z-index. Sem isso, no Safari do iPhone, as janelas de gerar imagem (Ranking e Estatísticas)
+    abriam atrás das listas. Num navegador sem popover continua valendo o position: fixed com z-index do CSS.
+    Uma janela aberta por cima de outra precisa usar este componente também (a última aberta fica na frente).
+*@
+<div class="previa-fundo" popover="manual" @ref="fundo" @onclick="AoFechar">
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback AoFechar { get; set; }
+
+    private ElementReference fundo;
+
+    protected override async Task OnAfterRenderAsync(bool primeira)
+    {
+        if (!primeira) return;
+        try { await JS.InvokeVoidAsync("janelaNoTopo", fundo); }
+        catch (JSException) { /* fica no position: fixed */ }
+    }
+}

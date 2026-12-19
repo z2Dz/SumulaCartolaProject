@@ -67,9 +67,9 @@ public static class AjudaDosResumos
 
     public static readonly IReadOnlyList<Item> Video =
     [
-        new("Retrospectiva", "Cerca de 1 minuto com o melhor do ano, animado: abertura, o ano em números (contando), o calendário (os meses acendendo), a corrida da artilharia, o craque, o ataque, a melhor sequência (os quadradinhos acendendo), o rei do clássico, o jogo histórico (o placar subindo), a seleção do ano (os 11 entrando no campo) e o encerramento. Cada cena troca no ritmo da música."),
-        new("Corrida da artilharia", "Os gols somados jogo a jogo do ano escolhido: as barras dos 10 primeiros crescem e trocam de lugar, com a data de cada jogo em cima. Entra quem chegou a estar no top 10 em algum momento."),
-        new("Som", "Começa com o apito do árbitro, tem música durante a corrida e termina com os três apitos do fim de jogo. A música e os apitos são gerados no próprio aparelho."),
-        new("Como gravar", "O vídeo é gravado no aparelho, em pé (1080×1920), e leva o tempo do próprio vídeo (cerca de 1 segundo por jogo): deixe a tela aberta até terminar. Depois, Enviar vídeo ou Salvar vídeo."),
+        new("Retrospectiva", "Cerca de 1 minuto com o melhor do ano, animado: abertura, o ano em números (contando), o calendário (os meses acendendo), a corrida da artilharia, o craque, o ataque (com o campo e o radar de cada premiado), o jogo histórico, a maior goleada, a seleção do ano (os 11 entrando no campo) e o encerramento com as fotos de todo mundo. Cada cena troca no ritmo da música."),
+        new("Corrida da artilharia", "Uma das cenas da retrospectiva, com os gols somados jogo a jogo: as barras dos 10 primeiros crescem e trocam de lugar, com a data de cada jogo em cima. Entra quem chegou a estar no top 10 em algum momento."),
+        new("Som", "Começa com o apito do árbitro, tem música durante o vídeo e termina com os três apitos do fim de jogo. A música e os apitos são gerados no próprio aparelho."),
+        new("Como gravar", "O vídeo é gravado no aparelho, em pé (1080×1920), e leva o tempo do próprio vídeo (cerca de 1 minuto): deixe a tela aberta até terminar. Depois, Enviar vídeo ou Salvar vídeo."),
     ];
 }
