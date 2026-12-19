@@ -34,6 +34,12 @@
                                         window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); __instalarEvento = e; });
                                         window.addEventListener('appinstalled', function () { __instalarEvento = null; localStorage.setItem('app-instalado', '1'); });
     </script>
+    <script>
+        // Põe uma janela na camada de topo do navegador (Componentes/FundoDaJanela.razor)
+        window.janelaNoTopo = function (el) {
+            if (el && el.isConnected && el.showPopover && !el.matches(':popover-open')) el.showPopover();
+        };
+    </script>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
     <script>
                 // Atualização do app instalado (PWA). A versão nova assume sozinha (skipWaiting no service worker).

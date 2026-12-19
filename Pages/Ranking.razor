@@ -16,7 +16,7 @@
 @if (loteAberto && ehAdmin && atletasRodada is { } rodadaDoLote)
 {
     var doLote = rodadaDoLote.Atletas.OrderByDescending(x => x.Pontos).ToList();
-    <div class="previa-fundo" @onclick="() => loteAberto = false">
+    <FundoDaJanela AoFechar="() => loteAberto = false">
         <div class="previa pt-janela lote-janela" role="dialog" aria-modal="true" aria-label="Cards de vários atletas" @onclick:stopPropagation="true">
             <div class="previa-topo">
                 <h3>Cards de vários atletas</h3>
@@ -82,7 +82,7 @@
                 <BotaoCompartilhar MontarVarios="CartoesDoLoteAsync" Texto="@($"Gerar {lote.Count} {(lote.Count == 1 ? "card" : "cards")}")" Desligado="@(lote.Count == 0)" />
             </div>
         </div>
-    </div>
+    </FundoDaJanela>
 }
 
 <div class="pagina ranking">

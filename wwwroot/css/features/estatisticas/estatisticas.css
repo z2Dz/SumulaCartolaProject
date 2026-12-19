@@ -936,6 +936,39 @@
 
         .retro-atletas label span { flex: 1; }
 
+/* Cartinhas: os grupos "Com foto" e "Sem foto", com o marcar todos */
+.retro-atletas .retro-atletas-grupo {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .55rem .3rem .3rem;
+    background: var(--cartao);
+    font-weight: 700;
+    font-size: .8rem;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: var(--acento);
+}
+
+    .retro-atletas-grupo small { font-weight: 600; margin-left: .3rem; }
+
+    .retro-atletas-grupo button {
+        padding: .45rem .2rem;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: .8rem;
+        text-transform: none;
+        letter-spacing: 0;
+        text-decoration: underline;
+        cursor: pointer;
+    }
+
 .retro-voltar {
     margin-bottom: .5rem;
 }
