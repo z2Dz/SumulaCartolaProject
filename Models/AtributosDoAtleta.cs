@@ -63,6 +63,13 @@ public static class AtributosDoAtleta
         "Assistências + passes certos, por jogo. Nota 100: 2 assistências por jogo.",
     ];
 
+    /// <summary>
+    /// A nota mínima do radar: a nota sai de Piso a 100 em vez de 0 a 100 (nota = Piso + (100 − Piso) × a da régua ÷ 100).
+    /// Os lances do radar (passes, desarmes, defesas...) só começaram a ser marcados no fim de 2026, então as notas
+    /// ficavam baixas demais; o piso "infla" todo mundo sem mudar a ordem. 0 = sem piso.
+    /// </summary>
+    public const int Piso = 45;
+
     // Quanto por jogo, já com os pesos, vale nota 100.
     private static readonly double[] Reguas = [6, 10, 8, 10, 6];
 
@@ -81,7 +88,8 @@ public static class AtributosDoAtleta
             if (!existe || pesos.Where(k => k.Value > 0).All(k => a.JogosDoLance(k.Key) == 0)) { notas[i] = null; continue; }
 
             var porJogo = Math.Max(0, pesos.Sum(p => a.PorJogo(p.Key) * p.Value));
-            notas[i] = (int)Math.Round(100 * Math.Sqrt(Math.Min(1, porJogo / Reguas[i])));
+            var daRegua = 100 * Math.Sqrt(Math.Min(1, porJogo / Reguas[i]));
+            notas[i] = (int)Math.Round(Piso + (100 - Piso) * daRegua / 100);
         }
         return notas;
     }
